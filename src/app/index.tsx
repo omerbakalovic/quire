@@ -1,7 +1,7 @@
 import { getDocumentAsync } from "expo-document-picker";
 import { Redirect, Stack, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, FlatList, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { sortedBooks, type LibraryBook } from "@/domain/library";
 import { editionLabels, PALETTE, textOn, type LibraryLook } from "@/domain/library-look";
@@ -68,6 +68,8 @@ function BookSheet({
   const strings = t().library;
   const c = useChrome();
   const [picking, setPicking] = useState(false);
+  // While the picker is dragged, the sheet holds still under the finger.
+  const [dragging, setDragging] = useState(false);
   if (!book) return null;
   const chosen = look.bookColors[book.id] ?? null;
   const cover = look.coverColors[book.id] ?? null;
@@ -75,6 +77,8 @@ function BookSheet({
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
       <Pressable style={[styles.scrim, { backgroundColor: c.shade }]} onPress={onClose} accessibilityLabel={strings.cancel}>
         <Pressable style={[styles.sheet, { backgroundColor: c.sheet }]} onPress={() => {}}>
+          {/* The full picker makes the sheet tall: on a short screen or in landscape it scrolls (Codex review of PR #22). */}
+          <ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled" scrollEnabled={!dragging}>
           <Text style={[styles.sheetTitle, { color: c.sheetInk }]} numberOfLines={2}>
             {book.title}
           </Text>
@@ -131,6 +135,7 @@ function BookSheet({
                   swatches={recent}
                   label={strings.colour}
                   squareHeight={120}
+                  onActive={setDragging}
                 />
               ) : null}
             </>
@@ -143,6 +148,7 @@ function BookSheet({
           <Pressable onPress={onClose} accessibilityRole="button" style={styles.sheetRow}>
             <Text style={[styles.sheetDone, { color: c.accent }]}>{strings.done}</Text>
           </Pressable>
+          </ScrollView>
         </Pressable>
       </Pressable>
     </Modal>
@@ -268,6 +274,8 @@ export default function LibraryScreen() {
   const books = sortedBooks(library);
   const look = library.look;
   const shelf = shelfOf(resolvedFor(library.custom, null));
+  // Text straight on the library's own background takes black or white by contrast with it (C6b): the welcome, loading and footer lines alike.
+  const screenInk = shelf.background ? textOn(shelf.background) : c.appInk;
   const editions = editionLabels(books, look);
   const sheetBook = sheetFor ? (books.find((book) => book.id === sheetFor) ?? null) : null;
   return (
@@ -289,13 +297,13 @@ export default function LibraryScreen() {
       />
       {!ready ? (
         <View style={styles.center}>
-          <ActivityIndicator color={c.appMuted} />
-          <Text style={[styles.hint, { color: c.appInk }]}>{strings.loading}</Text>
+          <ActivityIndicator color={screenInk} />
+          <Text style={[styles.hint, { color: screenInk }]}>{strings.loading}</Text>
         </View>
       ) : books.length === 0 ? (
         <View style={styles.center}>
-          <Text style={[styles.welcome, { color: c.appInk }]}>{strings.welcomeTitle}</Text>
-          <Text style={[styles.hint, { color: c.appInk }]}>{strings.empty}</Text>
+          <Text style={[styles.welcome, { color: screenInk }]}>{strings.welcomeTitle}</Text>
+          <Text style={[styles.hint, { color: screenInk }]}>{strings.empty}</Text>
           <Pressable
             onPress={pick}
             disabled={busy}
@@ -304,7 +312,7 @@ export default function LibraryScreen() {
           >
             <Text style={[styles.addButtonText, { color: c.controlOnInk }]}>{strings.addBooks}</Text>
           </Pressable>
-          <Text style={[styles.small, { color: c.appInk }]}>{strings.openWithHint}</Text>
+          <Text style={[styles.small, { color: screenInk }]}>{strings.openWithHint}</Text>
         </View>
       ) : (
         <FlatList
@@ -321,7 +329,7 @@ export default function LibraryScreen() {
               onLongPress={() => setSheetFor(item.id)}
             />
           )}
-          ListFooterComponent={<Text style={[styles.footer, { color: shelf.background ? textOn(shelf.background) : c.appInk }]}>{strings.removeHint}</Text>}
+          ListFooterComponent={<Text style={[styles.footer, { color: screenInk }]}>{strings.removeHint}</Text>}
         />
       )}
       <BookSheet book={sheetBook} look={look} pills={shelf.pills} recent={library.custom.recentColours} onClose={() => setSheetFor(null)} onRemove={confirmRemove} />
@@ -364,7 +372,8 @@ const styles = StyleSheet.create({
   title: { fontSize: 17, fontWeight: "600" },
   detail: { fontSize: 13, opacity: 0.7 },
   scrim: { flex: 1, justifyContent: "flex-end" },
-  sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 32, gap: 12 },
+  sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: "90%" },
+  sheetContent: { padding: 20, paddingBottom: 32, gap: 12 },
   sheetTitle: { fontSize: 18, fontWeight: "700" },
   sheetLabel: { fontSize: 13, fontWeight: "600", textTransform: "uppercase", opacity: 0.6 },
   sheetHint: { fontSize: 14, opacity: 0.7 },

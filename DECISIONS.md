@@ -1,12 +1,18 @@
 # Decisions
 
+Current checkpoint: 2026-11-25, based on integration commit `4256b70`, with #10 and build/test fixes integrated locally on `codex/resume-android`. Historical comparisons retain their original measurements. See [PROGRESS.md](PROGRESS.md) for current features, failures and continuation work.
+
+## CMake 4 compatibility (2026-11-25)
+
+The merged Skia dependency requests CMake 3.4.1 policy compatibility, rejected by the Windows build's CMake 4.1.2. `withSkiaCmakePolicy` adds the documented `CMAKE_POLICY_VERSION_MINIMUM=3.5` argument only to Skia through the project Gradle mod. This survives prebuild and npm installs, avoids a machine-specific CMake downgrade, and leaves third-party sources intact. Prebuild/plugin tests pass; native compilation is still pending. See [Android validation](docs/android-validation.md).
+
 ## Stack
 
 Expo SDK 58 with TypeScript, a development build, and `react-native-webview`. One codebase for Android and iOS. The book will render in a WebView because both candidate engines are JavaScript.
 
 Flutter and a pair of native apps were set aside. The hard work is pagination, CFI, footnotes, and user CSS, and that work already lives in JavaScript. Readium's mobile toolkits are separate Kotlin and Swift codebases, so they do not fit this app. Readium's user-style approach can still be borrowed later.
 
-Navigation is Expo Router. Zustand is not added yet. There is no session state shared across screens. SQLite is not added yet. The first tables arrive with saved position.
+Navigation is Expo Router. Shared library state is in `src/library/store.ts`; the native module persists a JSON index containing books, positions and customization. C1 upgrades the index to format 2 with a one-time native backup of v1. Zustand and SQLite are not added. SQLite with migrations remains follow-up work; saved positions already work with the index.
 
 The browser checklist is done. The adopted engine is recorded under Engine pick.
 
@@ -30,7 +36,7 @@ UI copy is English, in `src/i18n/en.ts`.
 
 Orientation is unlocked. The template's portrait lock would get in the way of later rotation tests.
 
-## Toolchain
+## Historical M0 toolchain
 
 Checked against Expo's SDK reference for 58.0.0 and `npm view expo@58.0.26 engines`, and against React Native's environment setup for the 0.88 line that SDK 58 uses.
 
@@ -115,7 +121,7 @@ Desktop only, Firefox 149, headless, 400×640. These timings compare the engines
 
 foliate-js is pinned at `78914aef4466eb960965702401634c2cb348e9b1`. epub.js is the published `epubjs@0.3.93` build, with JSZip loaded first because that build expects `window.JSZip`. The raw checklist is `spike/results/checklist.json` and is gitignored.
 
-Recommendation, not yet adopted: foliate-js. It already classifies noterefs, including the default that leaves aggressive detection off, and it can extract the note. epub.js can open the same books and turn pages, and it has no note API. A note popup on epub.js would be new code. foliate still has note bugs, and its default settings run script inside the book, so the app has to supply a Content Security Policy before any book is shown.
+Historical recommendation, subsequently adopted: foliate-js. It already classifies noterefs, including the default that leaves aggressive detection off, and it can extract the note. epub.js can open the same books and turn pages, and it has no note API. A note popup on epub.js would be new code. foliate still has note bugs, and its default settings run script inside the book, so the app has to supply a Content Security Policy before any book is shown.
 
 | Check | foliate-js | epub.js |
 |---|---|---|
@@ -336,7 +342,7 @@ The software dimmer and the warm filter are two veils in React Native over the W
 
 ## Header and footer lines, Milestone 4
 
-The header and footer lines are drawn by the app over the page, not by foliate's own per-column header and footer cells. foliate drops those cells in scroll mode and rebuilds them on every layout, and the app already has the theme, the clock and the book's metadata. The page only makes room: the host sends a `band` with the look, and the page adds it to the margin it already sizes for the system bars. In scroll mode the text runs under the lines, so they get the page colour behind them. Fixed-layout books show no lines. The clock is 24-hour for now; battery needs a native module and time left needs reading speed (Milestone 7), so both wait.
+The header and footer lines are drawn by the app over the page, not by foliate's own per-column header and footer cells. foliate drops those cells in scroll mode and rebuilds them on every layout, and the app already has the theme, the clock and the book's metadata. The page only makes room: the host sends a `band` with the look, and the page adds it to the margin it already sizes for the system bars. In scroll mode the text runs under the lines, so they get the page colour behind them. Fixed-layout books show no lines. The clock is 24-hour. PR #8 added battery through `expo-battery` and session-only time estimates; persisted reading statistics remain Milestone 7.
 
 ## Keeping the place across look changes, Milestone 4
 
@@ -357,6 +363,10 @@ Skia (`@shopify/react-native-skia`, MIT, Shopify) draws the overlay, and Reanima
 The page turns itself, so the overlay has to be up before the page moves. The page asks ("turning"), the app shows the picture at progress 0, waits two frames for it to be on screen, and answers "turn-go". The page doesn't wait more than 150 ms, so a lost answer costs one plain turn, never a stuck page. A turn with no fresh picture (just after a jump or a look change) is a plain turn too. Built-in packs are checked in `npm test` by compiling them with CanvasKit, the same SkSL compiler, and drawing them at set progress values.
 
 Still to measure on the emulator and the Xiaomi 15T: APK size added, capture time, first-frame latency (tap to overlay), and frame times at 120 Hz.
+
+## C1/C2 handoff (2026-11-26)
+
+Aa and Settings use `/look`; `/customize` redirects. The reader stays mounted and saves position on blur. `src/look/PreviewPane.tsx` opens the deterministic sample in a second WebView using the shared reader open-message builder and the same look messages. Profiles, scope, immediate saves and visit-wide Revert follow [the roadmap](docs/customization-roadmap.md). App-wide themes, custom colors and library appearance are now implemented through C6b; reading bookmarks remain planned.
 
 ## Web links leave Quire for the default browser
 

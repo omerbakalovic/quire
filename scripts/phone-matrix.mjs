@@ -7,7 +7,7 @@
  * measurements from files/quire-report.jsonl.
  *
  *   npm run phone-matrix -- [--quick] [--fresh] [--only frank,arabic]
- *     [--skip-books] [--skip-notes] [--skip-taps] [--skip-look] [--skip-lifecycle]
+ *     [--skip-books] [--skip-notes] [--skip-taps] [--skip-size] [--skip-look] [--skip-lifecycle]
  *     [--background-s 90] [--apk-reader] [--serial SERIAL] [--adb PATH] [--out DIR]
  *     [--package ID] [--stall-s 90] [--wait-you-s 300]
  *     [--phone] [--avd quire] [--keep-emulator] [--install]
@@ -20,11 +20,12 @@
  * an emulator a missing Quire Dev is installed from android/app/build (--install
  * reinstalls it anywhere). --phone drives the phone on USB, for a short final pass.
  *
- * --quick checks a fix in a few minutes: five books that cover the usual
- * breakage, notes in two of them, the tap setting, no lifecycle. Run the full
- * matrix before closing a milestone.
+ * --quick checks a fix in a few minutes: six books that cover the usual
+ * breakage, notes in two of them, the tap setting, text size, no lifecycle.
+ * Run the full matrix before closing a milestone.
  * --fresh clears the app's data and imports every book again. Only needed when
- * import code changed; a reinstall keeps the library.
+ * import code changed; a reinstall keeps the library. Without it, books the
+ * library lacks (a fixture added since) are imported and nothing is cleared.
  * The reader page is rebuilt from this checkout and pushed to the debug build,
  * so reader-page changes need no gradle build (app code comes from Metro).
  * --apk-reader tests the reader page built into the APK instead.
@@ -55,6 +56,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { autoFix, classifyFocus, describe, diagnose, adbRunner, findAdb as sdkAdb, keepAwake, needs } from "./phone-health.mjs";
+import { keptStart } from "./matrix-position.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -69,6 +71,7 @@ const { values: opts } = parseArgs({
     "skip-taps": { type: "boolean", default: false },
     "skip-look": { type: "boolean", default: false },
     "skip-lifecycle": { type: "boolean", default: false },
+    "skip-size": { type: "boolean", default: false },
     "background-s": { type: "string", default: "90" },
     "stall-s": { type: "string", default: "90" },
     "wait-you-s": { type: "string", default: "300" },
@@ -96,11 +99,11 @@ const DEV_READER = "files/quire-dev";
 const deflate = promisify(zlib.deflate);
 
 // --quick: the books that catch most breakage, in a few minutes.
-const QUICK = ["frankenstein", "arabic", "sous-le-vent", "noteref", "pmd-link"];
+const QUICK = ["frankenstein", "arabic", "sous-le-vent", "noteref", "pmd-link", "px-sizes"];
 
 // Each book is here for a reason; the reason is printed in the summary.
 const CATALOG = [
-  { file: "se-frankenstein.epub", dir: "downloaded", why: "baseline, restore and lifecycle", key: "frankenstein" },
+  { file: "se-frankenstein.epub", dir: "downloaded", why: "baseline, restore and lifecycle", key: "frankenstein", size: true },
   { file: "pg1342.epub", dir: "downloaded", why: "plain Gutenberg EPUB" },
   { file: "pg2600.epub", dir: "downloaded", why: "367 sections" },
   { file: "pg1184-images.epub", dir: "downloaded", why: "81 MB with images", openTimeoutMs: 180000 },
@@ -115,6 +118,7 @@ const CATALOG = [
   { file: "drm.epub", dir: "fixtures", why: "DRM, must be refused", expect: "drm" },
   { file: "scripted.epub", dir: "fixtures", why: "scripts must not run" },
   { file: "font-obfuscation.epub", dir: "fixtures", why: "obfuscated fonts" },
+  { file: "px-sizes.epub", dir: "fixtures", why: "text set in px must follow the text size", key: "px-sizes", size: true },
   {
     file: "Moby-Dick.Power.foot.-.Herman.Melville.epub",
     as: "pmd-foot.epub",
@@ -1034,7 +1038,7 @@ async function shot(dir, name) {
   }
 }
 
-const results = { checks: [], books: [], notes: [], taps: [], lifecycle: [], imports: [], notCovered: [], stalls: [] };
+const results = { checks: [], books: [], notes: [], taps: [], sizes: [], lifecycle: [], imports: [], notCovered: [], stalls: [] };
 
 /** pass: true, false, or null for "does not apply". */
 function check(scope, name, pass, detail = "") {
@@ -1113,6 +1117,7 @@ function waitNote(from, open, timeout = 2500) {
  */
 async function turnOnce(direction) {
   const st = await state();
+  let point = null;
   const backZone = st.forwardZone === "left" ? "right" : "left";
   const zone = direction === "forward" ? st.forwardZone : backZone;
   const result = (method, moved = null) => ({
@@ -1123,6 +1128,9 @@ async function turnOnce(direction) {
     ms: moved?.sinceTapMs ?? null,
     before: st.fraction,
     after: moved?.fraction ?? st.fraction,
+    stateBefore: st,
+    tapPoint: point,
+    relocate: moved,
   });
   // At the first or last page of the book there is nowhere to go: no need to wait and see.
   if (direction === "forward" ? st.atEnd : st.atStart) return { ...result("none"), edge: true };
@@ -1133,7 +1141,7 @@ async function turnOnce(direction) {
     return result("button", await afterTurn(from, st.cfi));
   };
   // A tap where no link is, as a person would aim; the › control when links fill the zone.
-  const point = st.tapPoints?.[zone] ?? (st.links?.[zone] ? null : { x: st.viewport.width * (zone === "left" ? 0.15 : 0.85), y: st.viewport.height / 2 });
+  point = st.tapPoints?.[zone] ?? (st.links?.[zone] ? null : { x: st.viewport.width * (zone === "left" ? 0.15 : 0.85), y: st.viewport.height / 2 });
   if (!point) return button();
   const from = log.mark();
   await tap(toPx(st, point.x, point.y));
@@ -1201,6 +1209,21 @@ function catalog() {
 
 async function freshImport(entries, frankenstein) {
   say("importing every book again");
+  await pushAndImport(entries, frankenstein);
+  results.notCovered.push("The system file picker: it is the phone's own UI, so a person picks one book by hand.");
+}
+
+/** Books in the catalog that a kept library lacks, such as a fixture added since the last --fresh. Nothing is cleared. */
+async function importMissing(entries) {
+  const library = await send("hello");
+  const have = new Set(library.books.map((book) => book.id));
+  const missing = entries.filter((entry) => entry.expect !== "drm" && !have.has(entry.id));
+  if (!missing.length) return;
+  say(`importing what the library lacks: ${missing.map((entry) => entry.name).join(", ")}`);
+  await pushAndImport(missing, null);
+}
+
+async function pushAndImport(entries, frankenstein) {
   await shell(`mkdir -p ${EXTERNAL}`).catch(() => {});
   const names = [];
   for (const entry of entries) {
@@ -1226,7 +1249,6 @@ async function freshImport(entries, frankenstein) {
     check("duplicate-frankenstein.epub", 'the same bytes again import as "duplicate"', row?.kind === "duplicate", row?.kind ?? "no import line");
   }
   await shell(`rm -f ${names.map((name) => `${EXTERNAL}/${name}`).join(" ")}`).catch(() => {});
-  results.notCovered.push("The system file picker: it is the phone's own UI, so a person picks one book by hand.");
 }
 
 const readerJs = () => join(ROOT, "assets", "reader", "reader.js");
@@ -1378,6 +1400,7 @@ async function runBook(entry, index) {
   check(scope, "page is laid out at device width", Math.abs(st.viewport.width - st.viewport.screenWidth) <= 2, `${st.viewport.width} css px, screen ${st.viewport.screenWidth} dp`);
   check(scope, "body text is 12 dp or larger", st.fixedLayout || st.fontDp === null ? null : st.fontDp >= 12, st.fontDp === null ? "no text" : `${st.fontDp} dp`);
 
+  const turnStart = log.mark();
   const turns = [];
   for (let i = 0; i < 5; i++) turns.push(await turnOnce("forward"));
   const back = await turnOnce("back");
@@ -1385,7 +1408,7 @@ async function runBook(entry, index) {
   row.back = { ms: back.ms, moved: back.moved, method: back.method };
   // A turn that does not move is fine at the end of the book, and a one-page book cannot move at all.
   const atEnd = (turn) => turn.edge || (turn.before ?? 0) >= 0.97;
-  const onePage = turns.every((turn) => !turn.moved) && !back.moved;
+  const onePage = st.atStart && st.atEnd && turns.every((turn) => !turn.moved) && !back.moved;
   const stuck = turns.filter((turn) => !turn.moved && !atEnd(turn));
   check(scope, "five forward turns move", onePage ? null : stuck.length === 0, onePage ? "the book is one page" : turns.map((turn) => (turn.moved ? turn.ms ?? turn.method : atEnd(turn) ? "end" : "stuck")).join(", "));
   check(scope, "forward turns go forward", turns.some((turn) => turn.moved) ? turns.filter((turn) => turn.moved).every((turn) => turn.forward) : null, turns.map((turn) => `${turn.before?.toFixed(3)}→${turn.after?.toFixed(3)}`).join(" "));
@@ -1395,6 +1418,17 @@ async function runBook(entry, index) {
 
   st = await state();
   row.shots.push(await shot(dir, "02-turned.png"));
+  if (stuck.length || (!onePage && (!back.moved || back.forward))) {
+    // Preserve the evidence at the failure, before the scan/flow checks move the book.
+    await writeFile(join(dir, "turn-diagnostics.json"), JSON.stringify({
+      book: entry.name,
+      state: st,
+      turns,
+      back,
+      events: log.since(turnStart).filter((line) => line.source === "reader" && line.id === entry.id),
+    }, null, 2));
+    say(`${entry.name}: saved turn-diagnostics.json beside 02-turned.png`);
+  }
   check(scope, "after turning, shows text or an image", hasContent(st), st.text?.slice(0, 50));
   if (!st.fixedLayout) {
     const scan = (await reader("scan", {}, 30000)).page;
@@ -1663,6 +1697,128 @@ async function runTapSetting(arabic, frankenstein) {
 }
 
 /**
+ * Text size, the setting the Aa panel's – and + change, set through the command
+ * channel in the book's own layer (above any profile). Body text must grow with
+ * it, also where the book sets sizes in px (emulator run 11), the place must hold
+ * through each relayout, and the next chapter must open at the new size.
+ */
+async function setTextSize(entry, size) {
+  return send("setting", { key: "type.fontSize", value: size, book: entry.id });
+}
+
+/** The page after a size change: once the body text is at the expected size (or 5 s pass) and the relayout is over. */
+async function resized(from, expectPx) {
+  await settle(from, { timeout: 4000, quietMs: 400 });
+  const end = Date.now() + 5000;
+  let st = await state();
+  while (!(st.fontPx !== null && Math.abs(st.fontPx - expectPx) <= expectPx * 0.03) && Date.now() < end) {
+    await sleep(300);
+    st = await state();
+  }
+  await settle(log.mark(), { timeout: 800, quietMs: 300 });
+  return state();
+}
+
+/** A page of body text: page 3 of the first chapter with text, so a jump back to its heading shows. */
+async function textPage() {
+  let st = await goToStart();
+  for (let i = 0; i < 15 && (st.fontPx === null || st.textLength < 300); i++) {
+    const from = log.mark();
+    await reader("turn", { dir: "next" });
+    await settle(from, { timeout: 3000, quietMs: 250 });
+    st = await state();
+  }
+  const from = log.mark();
+  const shown = (await reader("show-page", { page: 2 })).page;
+  if (shown?.shown) await settle(from, { timeout: 2000, quietMs: 300 });
+  return state();
+}
+
+async function goToPlace(target) {
+  const from = log.mark();
+  await reader("goto", { target });
+  await settle(from, { timeout: 3000, quietMs: 300 });
+  return state();
+}
+
+async function runTextSize(entry, index) {
+  const scope = `text size, ${entry.name}`;
+  const dir = join(OUT, `${String(index + 1).padStart(2, "0")}-${stem(entry.name)}`);
+  await mkdir(dir, { recursive: true });
+  const row = { name: entry.name, steps: [], shots: [] };
+  results.sizes.push(row);
+  const opened = await openBook(entry);
+  if (!check(scope, "opens", opened?.phase === "opened", opened?.error ?? opened?.phase ?? "no opened line")) {
+    await send("library").catch(passFatal);
+    return;
+  }
+  let savedSize;
+  try {
+    try {
+      // A fixed baseline also works with an active 300% profile: +10/+20 cannot be clamped away.
+      const from = log.mark();
+      const baseline = await send("setting", { key: "type.fontSize", value: 100, book: entry.id }, { timeout: 8000, recover: false });
+      savedSize = baseline.previous ?? null;
+      await settle(from, { timeout: 2000, quietMs: 400 });
+    } catch (error) {
+      results.notCovered.push(`Text size: the app did not take the setting command (${error.message}); it needs this checkout's app code from Metro.`);
+      check(scope, "text size command is available", false, error.message);
+      return;
+    }
+    const baseSize = 100;
+    await ensurePaginated(await state());
+    const base = await textPage();
+    if (!check(scope, "finds a page of body text", base.fontPx !== null && base.textLength >= 300, base.text?.slice(0, 50))) return;
+    const note = (label, st) => row.steps.push({ label, page: st.page, section: st.section, fontPx: st.fontPx, cfi: st.cfi, text: st.text?.slice(0, 60) });
+    note(`${baseSize}%`, base);
+    row.shots.push(await shot(dir, `size-${baseSize}.png`));
+
+    // The next chapter's body text at the start size, to compare with it once the size changed.
+    const nextSection = base.section + 1 < (base.sections ?? 0) ? base.section + 1 : null;
+    let nextBase = null;
+    if (nextSection !== null) {
+      nextBase = await goToPlace(nextSection);
+      await goToPlace(base.cfi);
+    }
+
+    const where = (a, b) => `page ${a.page}→${b.page}, "${a.text?.slice(0, 30)}" → "${b.text?.slice(0, 30)}"${b.page === 1 && a.page !== 1 ? ", landed on the chapter's first page" : ""} (${a.cfi} → ${b.cfi})`;
+    let before = base;
+    for (const size of [baseSize + 10, baseSize + 20]) {
+      const from = log.mark();
+      await setTextSize(entry, size);
+      const ratio = size / baseSize;
+      const st = await resized(from, base.fontPx * ratio);
+      note(`${size}%`, st);
+      row.shots.push(await shot(dir, `size-${size}.png`));
+      const grew = st.fontPx !== null && Math.abs(st.fontPx / base.fontPx - ratio) <= 0.03;
+      check(scope, `at ${size}% body text grows to about ${Math.round(ratio * 100)}%`, grew, `${base.fontPx} → ${st.fontPx} css px`);
+      // Reader look changes retain the first anchor until the reader navigates.
+      check(scope, `at ${size}% the place holds`, keptStart(base, st), where(base, st));
+      before = st;
+    }
+    let restoreAnchor = base;
+    if (nextSection !== null && nextBase?.fontPx) {
+      const ratio = (baseSize + 20) / baseSize;
+      const next = await goToPlace(nextSection);
+      note(`next chapter at ${baseSize + 20}%`, next);
+      check(scope, "the next chapter opens at the new size", next.fontPx !== null && Math.abs(next.fontPx / nextBase.fontPx - ratio) <= 0.03, `${nextBase.fontPx} → ${next.fontPx} css px`);
+      before = await goToPlace(before.cfi);
+      restoreAnchor = before;
+    }
+    const from = log.mark();
+    await setTextSize(entry, baseSize);
+    const back = await resized(from, base.fontPx);
+    note(`back to ${baseSize}%`, back);
+    row.shots.push(await shot(dir, `size-back.png`));
+    check(scope, `back at ${baseSize}% body text is its own size again`, back.fontPx !== null && Math.abs(back.fontPx - base.fontPx) <= 0.3, `${base.fontPx} → ${back.fontPx} css px`);
+    check(scope, `back at ${baseSize}% the place holds`, keptStart(restoreAnchor, back), where(restoreAnchor, back));
+  } finally {
+    if (savedSize !== undefined) await setTextSize(entry, savedSize).catch(passFatal);
+    await send("library").catch(passFatal);
+  }
+}
+
+/**
  * Reading Look over a book (docs/customization-roadmap.md, C1): Aa opens the
  * editor on top of the open book, and closing it, with the editor's own
  * command or the system back key, returns to the same page.
@@ -1859,6 +2015,17 @@ function summary(meta) {
       "",
     );
   }
+  if (results.sizes.length) {
+    parts.push(
+      "## Text size",
+      "",
+      table(
+        ["Book", "Step", "Body text", "Page", "Starts with"],
+        results.sizes.flatMap((row) => row.steps.map((step) => [row.name, step.label, step.fontPx === null ? "" : `${step.fontPx} css px`, step.page ?? "", step.text ?? ""])),
+      ),
+      "",
+    );
+  }
   const scoped = (scope) => results.checks.filter((c) => c.scope === scope);
   for (const [title, scope] of [["Tap direction", "tap direction"], ["Restore and lifecycle", "restore and lifecycle"]]) {
     const rows = scoped(scope);
@@ -1881,7 +2048,8 @@ function html(meta) {
   for (const [scope, checks] of groups) {
     const book = results.books.find((row) => row.name === scope);
     const notes = results.notes.filter((n) => n.book === scope && n.shot);
-    const shots = [...(book?.shots ?? []), ...notes.map((n) => n.shot)].filter(Boolean);
+    const size = results.sizes.find((row) => `text size, ${row.name}` === scope);
+    const shots = [...(book?.shots ?? []), ...notes.map((n) => n.shot), ...(size?.shots ?? [])].filter(Boolean);
     sections.push(`<section><h2>${esc(scope)}</h2>${book?.why ? `<p class="why">${esc(book.why)}</p>` : ""}<ul>${checks
       .map((c) => `<li class="${c.pass === null ? "na" : c.pass ? "ok" : "bad"}">${c.pass === null ? "–" : c.pass ? "✓" : "✗"} ${esc(c.name)}${c.detail ? ` <span>${esc(c.detail)}</span>` : ""}</li>`)
       .join("")}</ul><div class="shots">${shots.map((s) => `<a href="${esc(s)}"><img src="${esc(s)}" loading="lazy" alt="${esc(s)}"></a>`).join("")}</div></section>`);
@@ -1948,6 +2116,7 @@ async function main() {
         await launch();
         await log.clear();
         if (opts.fresh) await freshImport(entries, frankenstein);
+        else await importMissing(entries);
       });
 
       if (!opts["skip-books"]) {
@@ -1987,6 +2156,18 @@ async function main() {
           } catch (error) {
             passFatal(error);
             check("tap direction", "tap routine finished", false, error.message);
+          }
+        }
+      }
+      if (!opts["skip-size"]) {
+        for (const entry of entries.filter((e) => e.size)) {
+          say(`— text size in ${entry.name}`);
+          try {
+            await guard(`text size in ${entry.name}`, () => runTextSize(entry, entries.indexOf(entry)));
+          } catch (error) {
+            passFatal(error);
+            check(`text size, ${entry.name}`, "text size routine finished", false, error.message);
+            await send("library").catch(passFatal);
           }
         }
       }

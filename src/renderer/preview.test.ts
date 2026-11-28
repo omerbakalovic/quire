@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -19,15 +19,27 @@ test("the preview's open message is the reader's, with a fixed start and no bars
   assert.equal(preview.settings.turns, false);
 });
 
-test("the sample chapter has every kind of content the preview promises", () => {
-  const list = execFileSync("unzip", ["-Z1", SAMPLE], { encoding: "utf8" });
-  assert.match(list, /^mimetype$/m);
-  assert.match(list, /OEBPS\/lighthouse\.png/);
-  const chapter = execFileSync("unzip", ["-p", SAMPLE, "OEBPS/chapter.xhtml"], { encoding: "utf8" });
-  for (const tag of ["<h1", "<h2", "<h3", "<em>", "<strong>", "<blockquote", "<ol>", "<ul>", "<figure", "<img", "<figcaption", "<table", 'epub:type="noteref"', 'href="https://', 'href="#figure-1"']) {
-    assert.ok(chapter.includes(tag), tag);
-  }
-  const css = execFileSync("unzip", ["-p", SAMPLE, "OEBPS/styles.css"], { encoding: "utf8" });
-  assert.match(css, /figure img \{[^}]*border/, "the figure has a border");
-  assert.match(css, /\.callout \{[^}]*background/, "a publisher colour to show book-colour settings");
+test("the sample chapter has every kind of content the preview promises", async () => {
+  // Use the same pinned ZIP reader as the app; no host unzip executable is required.
+  const source = readFileSync(new URL("../../vendor/foliate-js/vendor/zip.js", import.meta.url), "utf8");
+  const { ZipReader, BlobReader, TextWriter } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+  const zip = new ZipReader(new BlobReader(new Blob([readFileSync(SAMPLE)])), { useWebWorkers: false });
+  try {
+    const entries = await zip.getEntries();
+    const list = entries.map((entry: { filename: string }) => entry.filename).join("\n");
+    const read = (name: string): Promise<string> => {
+      const entry = entries.find((entry: { filename: string }) => entry.filename === name);
+      assert.ok(entry, name);
+      return entry.getData(new TextWriter());
+    };
+    assert.match(list, /^mimetype$/m);
+    assert.match(list, /OEBPS\/lighthouse\.png/);
+    const chapter = await read("OEBPS/chapter.xhtml");
+    for (const tag of ["<h1", "<h2", "<h3", "<em>", "<strong>", "<blockquote", "<ol>", "<ul>", "<figure", "<img", "<figcaption", "<table", 'epub:type="noteref"', 'href="https://', 'href="#figure-1"']) {
+      assert.ok(chapter.includes(tag), tag);
+    }
+    const css = await read("OEBPS/styles.css");
+    assert.match(css, /figure img \{[^}]*border/, "the figure has a border");
+    assert.match(css, /\.callout \{[^}]*background/, "a publisher colour to show book-colour settings");
+  } finally { await zip.close(); }
 });

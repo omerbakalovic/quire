@@ -47,6 +47,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "./plugins/withReaderAssets",
     "./plugins/withOpenBooks",
     "./plugins/withDevVariant",
+    "./plugins/withSkiaCmakePolicy",
     "expo-router",
     [
       "expo-splash-screen",

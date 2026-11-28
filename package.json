@@ -45,7 +45,7 @@
     "serve-books": "node scripts/serve-books.mjs",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "test": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/domain/*.test.ts src/renderer/*.test.ts src/debug/*.test.ts src/reader-page/*.test.ts src/settings/*.test.ts src/turns/*.test.ts",
+    "test": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/domain/*.test.ts src/renderer/*.test.ts src/debug/*.test.ts src/reader-page/*.test.ts src/settings/*.test.ts src/turns/*.test.ts plugins/*.test.cjs scripts/*.test.mjs",
     "fixtures": "node scripts/build-fixtures.mjs",
     "sample": "node scripts/build-sample.mjs",
     "books": "node scripts/download-test-books.mjs",

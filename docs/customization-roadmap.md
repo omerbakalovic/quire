@@ -347,11 +347,11 @@ Every milestone also checks: existing positions, profiles, overrides, fonts and 
 | C5 Bars editor | Merged (PR #18); emulator checked (runs 33 to 37) | PR #18 | Cloud: unit tests (migration draws the same bars for old lists in every layer, zone layout, one place per control, editor moves and refusals, bar frames, default tap bars), type check, Android JS export. Emulator run 33 (14c6095): quick matrix 135 checks, 2 failed (the known noteref turns), default bars pixel-identical before and after; moves, add, Save, leave dialog and every bar style pass. Runs 34 and 35 recheck the fixes: panels scroll into view, a floating 80 % bar with large icons keeps one row in the book and the preview, see-through bars read cleanly, the last tab is remembered. Runs 36 and 37 check the Codex fixes: a crowded 50 % bar stacks its zones in the book and the preview with nothing overlapping, and an unsaved draft carried to another profile saves only its own edit |
 | C5b Drag to reorder within regions | Merged (PR #19); emulator checked (run 38) | PR #19 | Cloud: unit tests (a drop reorders within a zone, crosses zones, never leaves its region, a full zone refuses), type check. Emulator run 38 (e002e89, injected long press and drag): reorder in a zone, into another zone, drop outside cancels, a swipe on a chip scrolls without dragging, long press alone and tap unchanged, landscape drag, Cancel leaves the bars pixel-identical |
 | C6 Library look | Merged (PR #21); emulator checked (runs 40, 41) | PR #21 | Cloud: unit tests (the four shelf options move from the look to global once, a file saved since keeps its own values, the default shelf matches the old one, pill colour and text rules), type check. Emulator run 40: the migrated shelf matches the old one (one pill 1 px shorter, sub-dp rounding), every setting changes the preview and the shelf alike, the page preview stays loaded across tabs, quick matrix only the 2 known failures. Run 41: progress stays visible beside long authors, tab labels fit at 360 dp with font scale 1.3, the hard-to-read pill text note. The dev-build navigation errors after a screen size or density change predate C6 (same on the base branch) |
-| C6b Library colours and fonts | Planned | | |
+| C6b Library colours and fonts | Implemented; final device validation pending | `100842c` | Shared pill color, custom shelf background, title font family and full per-book color picker. Verify profile/global scope, persistence and preview parity before closing. |
 | C7 Reading bookmark | Planned | | |
 | C8 Preview current book | Later, optional | | |
 
-Open before this plan starts: PR #11 (touch reset, unmerged, waiting on an emulator rerun) and PR #10 (matrix text size). Neither blocks C1.
+Historical state when planning started: PR #11 (touch reset, unmerged, waiting on an emulator rerun) and PR #10 (matrix text size). Neither blocks C1.
 
 ---
 
@@ -379,7 +379,7 @@ Limitations: the new page tokens (heading, visited link, rule, image frame and c
 
 Built: `/look` route (old `/customize` redirects), fixed top with profile chips, text size slider, theme swatches and Saving to; Revert; tabs from the registry with "from …" labels; `SettingSlider` for every number setting; profile rename, duplicate, update from current and delete with Undo; Aa opens the editor over the mounted reader; the reader's back handler stands aside while another screen is on top and the place is saved on blur; library format 2 with the native one-time backup; text size in 1 % steps. The quick panel is removed.
 
-Limitations: the Colours tab only picks a built-in theme (custom colours are C4). The editor uses the reading theme's colours; the rest of the app is still unthemed (C3). Revert does not bring back a font file deleted during the visit. No live sample preview yet (C2): from a book, the book under the editor shows the result after Back.
+Limitations: the Colours tab only picks a built-in theme (custom colours are C4). The editor uses the reading theme's colours; the rest of the app is still unthemed (C3). Revert does not bring back a font file deleted during the visit. At C1 there was no live preview; C2 now supplies it.
 
 Verified on the emulator (run 14): Aa's editor opens over the book; closing it with the command or the back key returns to the same page; the backup is made once and matches the old file. Run 14 screenshots showed the fixed top taking about 45 % of a tall screen; the text size row was made a single line afterwards; run 15 (emulator, 1c6e8bf, Frankenstein only) passed 36/36 and the fixed top is now about 27 % of the screen with the size row on one line. Phone run 16 passed; during it a matrix tap hit a web link and a later tap confirmed the Open dialog (fixed in the matrix, 0befcd1). Not checked yet: TalkBack, a 360 dp screen, profile menu and Revert by hand.
 
@@ -419,3 +419,13 @@ Applies to every milestone and to every thread working on one.
 5. **Bookmark defaults.** Default: feature off; Go by single tap; no gesture region; books open at the last-read place.
 6. **Custom bar sizes: presets or free numbers?** Default: Compact and Comfortable, plus a custom slider in an "Advanced" fold.
 7. **Publisher colours.** Default: `auto` (today's behaviour: keep the book's colours on light themes, replace them on dark ones).
+
+## Recovery handoff (2026-11-26 evening)
+
+Recovered through `f784f76` with no tracked edits left outside its commit. Integrated C1/C2 with Skia CMake/SDK updater fixes and PR #10 size checks. Latest changes add dimmer/warmth preview veils, preserve settings space, allow vertical swipes over sliders, scroll top controls in short windows, and fold the preview for the keyboard. Run 19 at `1ccb832` passed 8 automated look checks but found usability defects. Run 20 at `f784f76` was interrupted: screenshots/XML in `C:\dev\quire-matrix\run20m` are partial evidence, not a pass. Finish those manual checks before C3.
+
+Combined checkpoint: `codex/customization-handoff`; full local merge: `codex/resume-android`. New APK installation requires the Windows host updater. Earlier successful installation predates C1/C2. Recovery checks: 187 tests, 183 passed, 4 skipped (optional books absent); TypeScript and reader bundle pass. The preview-content test now uses the pinned ZIP reader instead of requiring host unzip.
+
+## November 28 recovery checkpoint
+
+Recovered `100842c` and retained the Android updater and matrix fixes from the earlier local recovery. C1-C6 are implemented with emulator evidence in the status table; C6b code is present but is not marked device-validated. C7 is still planned. The interrupted November 26 run-20 note is historical; subsequent runs 20-22 completed those C2 checks. The November 26 combined-checkpoint publication did not complete; this recovery publishes the current combined source on `codex/customization-handoff`. See current PROGRESS.md for verification and next steps.

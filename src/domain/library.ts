@@ -6,6 +6,7 @@
 import { emptyCustomization, parseCustomization, type Customization } from "../settings/customization.ts";
 import { DEFAULT_LOOK, legacyShelfValues, parseLook, type LibraryLook } from "./library-look.ts";
 import { cleanPosition } from "./position.ts";
+import { cleanMark, type ReadingMark } from "./reading-mark.ts";
 
 export type Flow = "paginated" | "scrolled";
 
@@ -27,6 +28,8 @@ export type LibraryBook = {
   fraction: number | null;
   sectionIndex: number | null;
   sectionFraction: number | null;
+  /** The reading bookmark (C7): set and removed only by the reader, never by reading. */
+  readingMark: ReadingMark | null;
 };
 
 /** "reading": tap zones follow the book's page direction. "screen": right is always forward. */
@@ -92,6 +95,7 @@ function parseBook(value: unknown): LibraryBook | null {
     fraction: position.fraction,
     sectionIndex: position.sectionIndex,
     sectionFraction: position.sectionFraction,
+    readingMark: cleanMark(raw.readingMark),
   };
 }
 
@@ -195,6 +199,7 @@ export function upsertBook(library: Library, facts: ImportFacts, fileName: strin
     fraction: existing?.fraction ?? null,
     sectionIndex: existing?.sectionIndex ?? null,
     sectionFraction: existing?.sectionFraction ?? null,
+    readingMark: existing?.readingMark ?? null,
   };
   const books = existing
     ? library.books.map((book) => (book.id === facts.id ? next : book))
@@ -236,6 +241,12 @@ export type PositionReport = {
   sectionIndex?: number | null;
   sectionFraction?: number | null;
 };
+
+/** Sets or removes one book's reading bookmark. The only change to it anywhere (C7). */
+export function setReadingMark(library: Library, id: string, mark: ReadingMark | null): Library {
+  if (!library.books.some((book) => book.id === id)) return library;
+  return { ...library, books: library.books.map((book) => (book.id === id ? { ...book, readingMark: mark } : book)) };
+}
 
 export function markOpened(library: Library, id: string, now: number): Library {
   return {

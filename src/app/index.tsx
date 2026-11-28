@@ -19,6 +19,7 @@ import {
   rememberColour,
   removeFromLibrary,
   saveBookColor,
+  saveReadingMark,
   useLibrary,
   type ImportSummary,
 } from "@/library/store";
@@ -55,15 +56,20 @@ function BookSheet({
   look,
   pills,
   recent,
+  openAt,
   onClose,
   onRemove,
+  onOpen,
 }: {
   book: LibraryBook | null;
   look: LibraryLook;
   pills: boolean;
   recent: readonly string[];
+  /** Where a tap opens books (C7), so the sheet offers the other place. */
+  openAt: string;
   onClose: () => void;
   onRemove: (book: LibraryBook) => void;
+  onOpen: (book: LibraryBook, at: "bookmark" | "last") => void;
 }) {
   const strings = t().library;
   const c = useChrome();
@@ -71,6 +77,15 @@ function BookSheet({
   // While the picker is dragged, the sheet holds still under the finger.
   const [dragging, setDragging] = useState(false);
   if (!book) return null;
+  const onRemoveMark = (target: LibraryBook) =>
+    confirm({
+      title: strings.removeMarkTitle,
+      body: strings.removeMarkBody(target.title),
+      buttons: [
+        { text: strings.cancel, style: "cancel" },
+        { text: strings.removeMarkConfirm, style: "destructive", onPress: () => void saveReadingMark(target.id, null) },
+      ],
+    });
   const chosen = look.bookColors[book.id] ?? null;
   const cover = look.coverColors[book.id] ?? null;
   return (
@@ -142,6 +157,22 @@ function BookSheet({
           ) : (
             <Text style={[styles.sheetHint, { color: c.sheetMuted }]}>{strings.colourNeedsPills}</Text>
           )}
+          {book.readingMark ? (
+            // The reading bookmark (C7): opening there is always an explicit choice, unless the reader made it the default.
+            <>
+              <Pressable onPress={() => onOpen(book, openAt === "bookmark" ? "last" : "bookmark")} accessibilityRole="button" style={styles.sheetRow}>
+                <Text style={[styles.sheetDone, { color: c.accent }]}>{openAt === "bookmark" ? strings.openAtLastRead : strings.openAtMark}</Text>
+                {openAt !== "bookmark" && (book.readingMark.chapter || book.readingMark.excerpt) ? (
+                  <Text style={[styles.sheetHint, { color: c.sheetMuted }]} numberOfLines={2}>
+                    {[book.readingMark.chapter, book.readingMark.excerpt ? `“${book.readingMark.excerpt}”` : null].filter(Boolean).join("  ·  ")}
+                  </Text>
+                ) : null}
+              </Pressable>
+              <Pressable onPress={() => onRemoveMark(book)} accessibilityRole="button" style={styles.sheetRow}>
+                <Text style={[styles.sheetDone, { color: c.sheetInk }]}>{strings.removeMark}</Text>
+              </Pressable>
+            </>
+          ) : null}
           <Pressable onPress={() => onRemove(book)} accessibilityRole="button" style={styles.sheetRow}>
             <Text style={[styles.removeText, { color: c.danger }]}>{strings.removeBook}</Text>
           </Pressable>
@@ -273,7 +304,8 @@ export default function LibraryScreen() {
 
   const books = sortedBooks(library);
   const look = library.look;
-  const shelf = shelfOf(resolvedFor(library.custom, null));
+  const settings = resolvedFor(library.custom, null);
+  const shelf = shelfOf(settings);
   // Text straight on the library's own background takes black or white by contrast with it (C6b): the welcome, loading and footer lines alike.
   const screenInk = shelf.background ? textOn(shelf.background) : c.appInk;
   const editions = editionLabels(books, look);
@@ -332,7 +364,19 @@ export default function LibraryScreen() {
           ListFooterComponent={<Text style={[styles.footer, { color: screenInk }]}>{strings.removeHint}</Text>}
         />
       )}
-      <BookSheet book={sheetBook} look={look} pills={shelf.pills} recent={library.custom.recentColours} onClose={() => setSheetFor(null)} onRemove={confirmRemove} />
+      <BookSheet
+        book={sheetBook}
+        look={look}
+        pills={shelf.pills}
+        recent={library.custom.recentColours}
+        openAt={settings["bookmark.openAt"]}
+        onClose={() => setSheetFor(null)}
+        onRemove={confirmRemove}
+        onOpen={(book, at) => {
+          setSheetFor(null);
+          router.push({ pathname: "/reader/[id]", params: { id: book.id, at } });
+        }}
+      />
       {busy ? (
         <View style={[styles.busy, { backgroundColor: c.shade }]} pointerEvents="none">
           <ActivityIndicator size="large" color={c.ink} />

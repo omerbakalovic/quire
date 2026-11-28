@@ -15,6 +15,7 @@ import {
   removeBook,
   serializeLibrary,
   setFlow,
+  setReadingMark,
   markOpened,
   updateSettings,
   upsertBook,
@@ -23,6 +24,7 @@ import {
   type PositionReport,
   type Settings,
 } from "@/domain/library";
+import type { ReadingMark } from "@/domain/reading-mark";
 import { averageColor, deleteBook, deleteFont, importBook, importFont, readLibrary, writeLibrary } from "@/renderer/book-url";
 import {
   addUserFont,
@@ -139,6 +141,11 @@ export async function removeFromLibrary(id: string): Promise<void> {
 
 export function savePosition(id: string, report: PositionReport): Promise<void> {
   return commit(recordPosition(library, id, report, Date.now()));
+}
+
+/** The reading bookmark (C7): set, moved, or removed with null. */
+export function saveReadingMark(id: string, mark: ReadingMark | null): Promise<void> {
+  return commit(setReadingMark(library, id, mark));
 }
 
 export function saveOpened(id: string): Promise<void> {

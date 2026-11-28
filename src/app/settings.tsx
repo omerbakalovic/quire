@@ -36,6 +36,12 @@ export default function SettingsScreen() {
         <Text style={[styles.chevron, muted]}>›</Text>
       </Pressable>
       <Text style={[styles.help, muted]}>{strings.libraryLookHelp}</Text>
+      <Text style={[styles.section, muted]}>{strings.bookmark}</Text>
+      <Pressable onPress={() => router.push({ pathname: "/look", params: { tab: "bars" } })} accessibilityRole="button" style={styles.row}>
+        <Text style={[styles.label, text]}>{strings.bookmarkOpen}</Text>
+        <Text style={[styles.chevron, muted]}>{resolvedFor(library.custom, null)["bookmark.enabled"] ? `${strings.on}  ›` : `${strings.off}  ›`}</Text>
+      </Pressable>
+      <Text style={[styles.help, muted]}>{strings.bookmarkHelp}</Text>
       <Text style={[styles.section, muted]}>{strings.appTheme}</Text>
       <View style={styles.chips}>
         {[...APP_THEMES, ...library.custom.themes.map((u) => u.id)].map((option) => {

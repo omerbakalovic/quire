@@ -38,6 +38,7 @@ function sample(id: string, title: string, author: string, fraction: number | nu
     fraction,
     sectionIndex: null,
     sectionFraction: null,
+    readingMark: null,
   };
 }
 

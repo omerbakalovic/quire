@@ -1,5 +1,5 @@
 import { arrangeKey, zoneKey, type Bar } from "./bars.ts";
-import { AMBIENT, ARRANGEMENTS, CONTROLS, sameValue, settingFor, type Resolved, type SettingKey } from "./registry.ts";
+import { AMBIENT, ARRANGEMENTS, BOOKMARK_CONTROLS, CONTROLS, sameValue, settingFor, type Resolved, type SettingKey } from "./registry.ts";
 
 /**
  * The Bars tab's model (docs/customization-roadmap.md, C5), free of React so
@@ -65,10 +65,13 @@ export function placeOf(draft: BarDraft, element: string, kind: Region["kind"]):
   return null;
 }
 
-/** What can be added to a region: its catalog, less what is already placed anywhere of the same kind. */
-export function available(draft: BarDraft, region: RegionId): string[] {
+/**
+ * What can be added to a region: its catalog, less what is already placed
+ * anywhere of the same kind. The reading bookmark's controls only while it is on.
+ */
+export function available(draft: BarDraft, region: RegionId, bookmark = true): string[] {
   const r = regionOf(region);
-  return r.catalog.filter((element) => placeOf(draft, element, r.kind) === null);
+  return r.catalog.filter((element) => placeOf(draft, element, r.kind) === null && (bookmark || !(BOOKMARK_CONTROLS as readonly string[]).includes(element)));
 }
 
 export type EditResult = { draft: BarDraft; refused?: "full" | "placed" | "edge" };

@@ -26,7 +26,8 @@ export function BookRow({ book, look, shelf, edition, onOpen, onLongPress }: Pro
   const author = book.authors.join(", ") || strings.unknownAuthor;
   const c = useChrome();
   const background = shelf.pills ? shelfPillColour(shelf, look.bookColors[book.id], look.coverColors[book.id], c.pillDefault) : null;
-  const inkStyle = { color: background ? shelfInk(shelf, textOn(background)) : c.appInk };
+  // Plain lines on the library's own background take black or white by contrast with it (C6b).
+  const inkStyle = { color: background ? shelfInk(shelf, textOn(background)) : shelf.background ? textOn(shelf.background) : c.appInk };
   // Long authors or a long edition label (a file name) are what get cut, never the progress
   // (emulator run 40; Codex review of PR #21: the edition can be 255 characters).
   const progress = shelf.showProgress ? (percent === null ? strings.notStarted : strings.percentRead(percent)) : null;
@@ -63,7 +64,7 @@ export function BookRow({ book, look, shelf, edition, onOpen, onLongPress }: Pro
         />
       ) : null}
       <View style={styles.meta}>
-        <Text style={[styles.title, inkStyle, { fontSize: shelf.title.size, fontWeight: shelf.title.weight }]} numberOfLines={shelf.title.lines}>
+        <Text style={[styles.title, inkStyle, { fontSize: shelf.title.size, fontWeight: shelf.title.weight, fontFamily: shelf.title.family }]} numberOfLines={shelf.title.lines}>
           {book.title}
         </Text>
         {parts.length > 0 || progress ? (

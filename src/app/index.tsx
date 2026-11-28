@@ -6,6 +6,7 @@ import { ActivityIndicator, AppState, FlatList, Modal, Pressable, StyleSheet, Te
 import { sortedBooks, type LibraryBook } from "@/domain/library";
 import { editionLabels, PALETTE, textOn, type LibraryLook } from "@/domain/library-look";
 import { BookRow } from "@/library/BookRow";
+import { ColorPicker } from "@/look/ColorPicker";
 import { resolvedFor } from "@/settings/customization";
 import { shelfOf } from "@/settings/shelf";
 import { t } from "@/i18n";
@@ -15,6 +16,7 @@ import {
   importFiles,
   loadLibrary,
   measureMissingCovers,
+  rememberColour,
   removeFromLibrary,
   saveBookColor,
   useLibrary,
@@ -52,17 +54,20 @@ function BookSheet({
   book,
   look,
   pills,
+  recent,
   onClose,
   onRemove,
 }: {
   book: LibraryBook | null;
   look: LibraryLook;
   pills: boolean;
+  recent: readonly string[];
   onClose: () => void;
   onRemove: (book: LibraryBook) => void;
 }) {
   const strings = t().library;
   const c = useChrome();
+  const [picking, setPicking] = useState(false);
   if (!book) return null;
   const chosen = look.bookColors[book.id] ?? null;
   const cover = look.coverColors[book.id] ?? null;
@@ -101,7 +106,33 @@ function BookSheet({
                     style={[styles.swatch, { backgroundColor: color, borderColor: c.line }, chosen === color && [styles.swatchOn, { borderColor: c.accent }]]}
                   />
                 ))}
+                {/* Any colour (C6b): the full picker, the swatches above stay as quick picks. */}
+                <Pressable
+                  onPress={() => setPicking(!picking)}
+                  accessibilityRole="button"
+                  accessibilityLabel={strings.moreColours}
+                  accessibilityState={{ expanded: picking, selected: chosen !== null && !PALETTE.includes(chosen) }}
+                  style={[
+                    styles.swatch,
+                    styles.coverSwatch,
+                    { backgroundColor: chosen !== null && !PALETTE.includes(chosen) ? chosen : c.control, borderColor: c.line },
+                    chosen !== null && !PALETTE.includes(chosen) && [styles.swatchOn, { borderColor: c.accent }],
+                  ]}
+                >
+                  <Text style={[styles.swatchText, { color: chosen !== null && !PALETTE.includes(chosen) ? textOn(chosen) : c.controlInk }]}>{strings.moreShort}</Text>
+                </Pressable>
               </View>
+              {picking ? (
+                <ColorPicker
+                  value={chosen ?? cover ?? c.pillDefault.slice(0, 7)}
+                  onChange={(hex) => void saveBookColor(book.id, hex.slice(0, 7))}
+                  onPicked={(hex) => void rememberColour(hex.slice(0, 7))}
+                  alpha={false}
+                  swatches={recent}
+                  label={strings.colour}
+                  squareHeight={120}
+                />
+              ) : null}
             </>
           ) : (
             <Text style={[styles.sheetHint, { color: c.sheetMuted }]}>{strings.colourNeedsPills}</Text>
@@ -240,7 +271,7 @@ export default function LibraryScreen() {
   const editions = editionLabels(books, look);
   const sheetBook = sheetFor ? (books.find((book) => book.id === sheetFor) ?? null) : null;
   return (
-    <View style={[styles.screen, { backgroundColor: c.background }]}>
+    <View style={[styles.screen, { backgroundColor: shelf.background ?? c.background }]}>
       <Stack.Screen
         options={{
           title: strings.title,
@@ -290,10 +321,10 @@ export default function LibraryScreen() {
               onLongPress={() => setSheetFor(item.id)}
             />
           )}
-          ListFooterComponent={<Text style={[styles.footer, { color: c.appInk }]}>{strings.removeHint}</Text>}
+          ListFooterComponent={<Text style={[styles.footer, { color: shelf.background ? textOn(shelf.background) : c.appInk }]}>{strings.removeHint}</Text>}
         />
       )}
-      <BookSheet book={sheetBook} look={look} pills={shelf.pills} onClose={() => setSheetFor(null)} onRemove={confirmRemove} />
+      <BookSheet book={sheetBook} look={look} pills={shelf.pills} recent={library.custom.recentColours} onClose={() => setSheetFor(null)} onRemove={confirmRemove} />
       {busy ? (
         <View style={[styles.busy, { backgroundColor: c.shade }]} pointerEvents="none">
           <ActivityIndicator size="large" color={c.ink} />

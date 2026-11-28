@@ -409,7 +409,7 @@ export default function LookScreen() {
             />
           ) : null}
           {tab === "colours" && draft ? null : (
-            <SettingRows tab={tab} layers={layers} target={target} custom={custom} bookId={bookId} onChange={change} />
+            <SettingRows tab={tab} layers={layers} target={target} custom={custom} bookId={bookId} onChange={change} onActive={setHolding} />
           )}
         </ScrollView>
         {notice ? (

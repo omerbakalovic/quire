@@ -65,7 +65,7 @@ export function LibraryPreview({ settings, library }: Props) {
   return (
     <ChromeProvider chrome={chrome}>
       <ScrollView
-        style={[styles.pane, { backgroundColor: chrome.background }]}
+        style={[styles.pane, { backgroundColor: shelf.background ?? chrome.background }]}
         contentContainerStyle={[shelf.pills ? styles.pills : null, shelf.pills ? { gap: shelf.gap } : null]}
         pointerEvents="none"
       >

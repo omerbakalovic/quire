@@ -6,6 +6,7 @@
  */
 import { isFontId } from "./fonts.ts";
 import { isThemeId } from "./user-themes.ts";
+import { normalizeHex } from "./colour.ts";
 
 export type Layer = "session" | "book" | "profile" | "global";
 
@@ -35,7 +36,10 @@ export type FontSetting = Base & { type: "font"; default: string };
  */
 export type ThemeSetting = Base & { type: "theme"; default: string; follow?: boolean };
 
-export type Setting = NumberSetting | ChoiceSetting | BooleanSetting | FontSetting | ThemeSetting | ElementsSetting;
+/** An opaque colour, stored as lower-case #rrggbb (C6b). */
+export type ColourSetting = Base & { type: "colour"; default: string };
+
+export type Setting = NumberSetting | ChoiceSetting | BooleanSetting | FontSetting | ThemeSetting | ElementsSetting | ColourSetting;
 export type Value = number | string | boolean | readonly string[];
 
 const ALL: Layer[] = ["session", "book", "profile", "global"];
@@ -112,10 +116,14 @@ export const SHELF_STYLES = ["minimal", "pills"] as const;
 export const COVER_SIZES = ["small", "medium", "large"] as const;
 export const COVER_SIDES = ["start", "end"] as const;
 export const TITLE_WEIGHTS = ["regular", "medium", "bold"] as const;
-/** Where an uncoloured pill gets its colour: its cover's average, or the theme's pill colour for every pill. */
-export const PILL_COLOURS = ["cover", "theme"] as const;
+/** Where an uncoloured pill gets its colour: its cover's average, the theme's pill colour, or one colour of the reader's for every pill. */
+export const PILL_COLOURS = ["cover", "theme", "single"] as const;
 /** The text on a pill: whichever of black and white reads better, or always light or dark. */
 export const PILL_INKS = ["auto", "light", "dark"] as const;
+/** The library's background: the app theme's, or a colour of the reader's (C6b). */
+export const SHELF_BACKGROUNDS = ["theme", "custom"] as const;
+/** The font of the titles on the shelf: the app's own, or one of the phone's families (C6b). Reading fonts live in the page, not the app. */
+export const SHELF_FONTS = ["app", "serif", "sans", "mono"] as const;
 const SHELF = { group: "library", scopes: PROFILE_UP, relayout: false, depth: "standard" } as const;
 const ZONE = { catalog: CONTROLS, max: 6, group: "layout", scopes: NOT_SESSION, relayout: false, depth: "standard" } as const;
 const STYLE = { group: "barStyle", scopes: NOT_SESSION, relayout: false, depth: "standard" } as const;
@@ -184,7 +192,11 @@ export const SETTINGS = [
   { key: "library.showAuthor", type: "boolean", default: true, ...SHELF },
   { key: "library.showProgress", type: "boolean", default: true, ...SHELF },
   { key: "library.pillColour", type: "choice", default: "cover", choices: PILL_COLOURS, ...SHELF },
+  { key: "library.pillSingle", type: "colour", default: "#5b6c8f", ...SHELF },
   { key: "library.pillInk", type: "choice", default: "auto", choices: PILL_INKS, ...SHELF },
+  { key: "library.background", type: "choice", default: "theme", choices: SHELF_BACKGROUNDS, ...SHELF },
+  { key: "library.backgroundColour", type: "colour", default: "#f4f1ea", ...SHELF },
+  { key: "library.titleFont", type: "choice", default: "app", choices: SHELF_FONTS, ...SHELF },
   { key: "library.pillPadding", type: "number", default: 14, min: 4, max: 28, step: 2, ...SHELF },
   { key: "library.pillGap", type: "number", default: 10, min: 0, max: 24, step: 2, ...SHELF },
   { key: "library.pillRadius", type: "number", default: 28, min: 0, max: 32, step: 2, ...SHELF },
@@ -253,6 +265,11 @@ export function cleanValue(key: string, value: unknown): Value | null {
       return typeof value === "boolean" ? value : null;
     case "font":
       return isFontId(value) ? value : null;
+    case "colour": {
+      const hex = normalizeHex(value);
+      // Opaque only: a see-through shelf or pill would show whatever is behind it.
+      return hex && hex.length === 7 ? hex : null;
+    }
     case "theme":
       return (setting.follow && value === "follow") || isThemeId(value) ? (value as string) : null;
     case "elements": {

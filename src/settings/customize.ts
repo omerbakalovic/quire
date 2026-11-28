@@ -36,7 +36,8 @@ export type Row =
   | { key: SettingKey; kind: "number"; value: number; set: boolean; source: Source }
   | { key: SettingKey; kind: "choice"; value: string; options: readonly string[]; set: boolean; source: Source }
   | { key: SettingKey; kind: "boolean"; value: boolean; set: boolean; source: Source }
-  | { key: SettingKey; kind: "elements"; value: readonly string[]; catalog: readonly string[]; max: number; set: boolean; source: Source };
+  | { key: SettingKey; kind: "elements"; value: readonly string[]; catalog: readonly string[]; max: number; set: boolean; source: Source }
+  | { key: SettingKey; kind: "colour"; value: string; set: boolean; source: Source };
 
 export type Section = { group: Group; rows: Row[] };
 
@@ -69,6 +70,8 @@ export function sectionsFor(
         rows.push({ key, kind: "elements", value: value as readonly string[], catalog: setting.catalog, max: setting.max, set, source });
       } else if (setting.type === "font") {
         rows.push({ key, kind: "choice", value: value as string, options: [...FONT_CHOICES, ...userFonts.map((f) => f.id)], set, source });
+      } else if (setting.type === "colour") {
+        rows.push({ key, kind: "colour", value: value as string, set, source });
       } else if (setting.type === "theme") {
         const options = [...("follow" in setting && setting.follow ? ["follow"] : []), ...THEME_IDS, ...userThemes.map((t) => t.id)];
         rows.push({ key, kind: "choice", value: value as string, options, set, source });

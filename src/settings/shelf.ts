@@ -12,18 +12,25 @@ export type Shelf = {
   showAuthor: boolean;
   showProgress: boolean;
   /** Where a pill without a chosen colour gets one. */
-  colour: "cover" | "theme";
+  colour: "cover" | "theme" | "single";
+  /** The one colour for every pill, when `colour` is "single". */
+  single: string;
+  /** The library's own background, or null for the app theme's. */
+  background: string | null;
   ink: "auto" | "light" | "dark";
   padding: { horizontal: number; vertical: number };
   gap: number;
   radius: number;
   cover: { width: number; height: number; side: "start" | "end" };
-  title: { size: number; weight: "400" | "500" | "600"; lines: number };
+  /** `family` is undefined for the app's own font. */
+  title: { size: number; weight: "400" | "500" | "600"; lines: number; family: string | undefined };
   detailSize: number;
 };
 
 const COVERS = { small: { width: 28, height: 42 }, medium: { width: 40, height: 60 }, large: { width: 56, height: 84 } } as const;
 const WEIGHTS = { regular: "400", medium: "500", bold: "600" } as const;
+/** Android's own families, always there (C6b): reading fonts live in the page, not in the app. */
+const FAMILIES: Record<string, string | undefined> = { app: undefined, serif: "serif", sans: "sans-serif", mono: "monospace" };
 
 export function shelfOf(settings: Resolved): Shelf {
   const vertical = settings["library.pillPadding"];
@@ -32,7 +39,9 @@ export function shelfOf(settings: Resolved): Shelf {
     showCovers: settings["library.showCovers"],
     showAuthor: settings["library.showAuthor"],
     showProgress: settings["library.showProgress"],
-    colour: settings["library.pillColour"] === "theme" ? "theme" : "cover",
+    colour: settings["library.pillColour"] === "theme" ? "theme" : settings["library.pillColour"] === "single" ? "single" : "cover",
+    single: settings["library.pillSingle"],
+    background: settings["library.background"] === "custom" ? settings["library.backgroundColour"] : null,
     ink: settings["library.pillInk"] === "light" ? "light" : settings["library.pillInk"] === "dark" ? "dark" : "auto",
     // Sideways a little more than up and down, as before (18 and 14).
     padding: { horizontal: vertical + 4, vertical },
@@ -46,6 +55,7 @@ export function shelfOf(settings: Resolved): Shelf {
       size: settings["library.titleSize"],
       weight: WEIGHTS[settings["library.titleWeight"] as keyof typeof WEIGHTS] ?? WEIGHTS.bold,
       lines: settings["library.titleLines"],
+      family: FAMILIES[settings["library.titleFont"]],
     },
     detailSize: settings["library.detailSize"],
   };
@@ -53,10 +63,11 @@ export function shelfOf(settings: Resolved): Shelf {
 
 /**
  * A pill's background: the reader's pick for the book wins; then, by the
- * shelf's choice, the cover's average or the theme's pill colour.
+ * shelf's choice, one colour for all, the cover's average, or the theme's pill colour.
  */
 export function shelfPillColour(shelf: Shelf, chosen: string | undefined, cover: string | undefined, themePill: string): string {
   if (chosen) return chosen;
+  if (shelf.colour === "single") return shelf.single;
   if (shelf.colour === "cover" && cover) return cover;
   return themePill;
 }

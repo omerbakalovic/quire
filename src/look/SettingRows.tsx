@@ -11,7 +11,8 @@ import { appThemeId, type Customization } from "@/settings/customization";
 import { formatNumber, sectionsFor, type Row } from "@/settings/customize";
 import { fontLabel } from "@/settings/fonts";
 import { barsUnreachable } from "@/settings/gestures";
-import { resolve, type LayerValues } from "@/settings/layers";
+import { bookmarkToggle } from "@/settings/bars";
+import { resolve, type LayerValues, type Values } from "@/settings/layers";
 import { LAYOUT_PRESETS, presetOf, presetValues } from "@/settings/layout";
 import { layerOf, originOf, PINNED, TAB_GROUPS, type Origin, type Tab, type Target } from "@/settings/look-editor";
 import { CONTROL_SLOTS, type SettingKey } from "@/settings/registry";
@@ -37,6 +38,8 @@ const COLOUR_NEEDS: Partial<Record<SettingKey, [SettingKey, string]>> = {
   "library.pillSingle": ["library.pillColour", "single"],
   "library.backgroundColour": ["library.background", "custom"],
 };
+/** The bookmark's own options show once it is on (C7), so the minimal look stays short. */
+const BOOKMARK_OPTIONS: readonly SettingKey[] = ["bookmark.confirmMove", "bookmark.openAt"];
 
 /**
  * One tab of Reading Look: every setting of its groups that the target layer
@@ -106,6 +109,7 @@ export function SettingRows({ tab, layers, target, custom, bookId, onChange, onA
     if (key.startsWith("gesture.")) return strings.actions[option] ?? option;
     if (key.startsWith("bar.")) return strings.barChoices[option] ?? option;
     if (key.startsWith("library.")) return strings.shelfChoices[option] ?? option;
+    if (key.startsWith("bookmark.")) return strings.markChoices[option] ?? option;
     return option;
   };
 
@@ -113,11 +117,15 @@ export function SettingRows({ tab, layers, target, custom, bookId, onChange, onA
 
   const draw = (row: Row) => {
     const title = strings.names[row.key] ?? row.key;
+    if (BOOKMARK_OPTIONS.includes(row.key) && !resolved["bookmark.enabled"]) return null;
     if (row.kind === "boolean") {
+      // Turning the bookmark on also puts its controls in the bars, in the same layer.
+      const toggle =
+        row.key === "bookmark.enabled" ? (value: boolean) => void saveSettingsIn(layer, bookmarkToggle(resolved, value) as Values, bookId) : (value: boolean) => onChange(row.key, value);
       return (
         <View key={row.key} style={styles.row}>
           {label(row)}
-          <ThemedSwitch value={row.value} onValueChange={(value) => onChange(row.key, value)} accessibilityLabel={title} />
+          <ThemedSwitch value={row.value} onValueChange={toggle} accessibilityLabel={title} />
         </View>
       );
     }
@@ -238,6 +246,7 @@ export function SettingRows({ tab, layers, target, custom, bookId, onChange, onA
                 {barsUnreachable(resolved) ? <Text style={[styles.help, styles.bold, { color: c.accent }]}>{strings.gesturesNoBars}</Text> : null}
               </>
             ) : null}
+            {section.group === "bookmark" ? <Text style={[styles.help, { color: c.muted }]}>{strings.markHelp}</Text> : null}
             {section.group === "barStyle" && (resolved["bar.top.background"] === "none" || resolved["bar.bottom.background"] === "none") ? (
               // Emulator run 35: with no background, a bar's text sits on the book's text.
               <Text style={[styles.help, { color: c.muted }]}>{strings.barNoneHelp}</Text>

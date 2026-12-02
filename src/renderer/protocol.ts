@@ -3,7 +3,7 @@ import { parseNavEntries, type NavEntry } from "../domain/navigation.ts";
 export type CheckReport = { engineOpened: boolean } & Record<string, unknown>;
 
 /** Gesture actions the page hands to the app; it turns pages itself (src/reader-page/gestures.js). */
-export const HOST_ACTIONS = ["bars", "contents", "look", "prevChapter", "nextChapter", "flow", "back"] as const;
+export const HOST_ACTIONS = ["bars", "contents", "look", "prevChapter", "nextChapter", "flow", "back", "bookmarkSet", "bookmarkGo", "bookmarkRemove"] as const;
 export type HostAction = (typeof HOST_ACTIONS)[number];
 
 export type ReaderToHost =
@@ -40,6 +40,8 @@ export type ReaderToHost =
       sectionCount: number | null;
       sinceTapMs: number | null;
       canGoBack: boolean;
+      /** The page's first words, for the reading bookmark (C7). */
+      excerpt: string | null;
     }
   | { type: "action"; id: string; action: HostAction }
   /** A page turn is about to happen; the page waits for "turn-go" (or a short timeout). */
@@ -122,6 +124,7 @@ export function parseReaderMessage(raw: string): ReaderToHost | null {
       sectionCount: optNumber(message.sectionCount),
       sinceTapMs: optNumber(message.sinceTapMs),
       canGoBack: message.canGoBack === true,
+      excerpt: optString(message.excerpt)?.slice(0, 80) ?? null,
     };
   }
   if (message.type === "back-stack") {

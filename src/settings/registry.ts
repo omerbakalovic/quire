@@ -10,7 +10,7 @@ import { normalizeHex } from "./colour.ts";
 
 export type Layer = "session" | "book" | "profile" | "global";
 
-export type Group = "typography" | "page" | "theme" | "light" | "layout" | "barStyle" | "gestures" | "turns" | "behaviour" | "library";
+export type Group = "typography" | "page" | "theme" | "light" | "layout" | "barStyle" | "gestures" | "turns" | "behaviour" | "library" | "bookmark";
 
 type Base = {
   key: string;
@@ -75,7 +75,9 @@ const NONE: readonly string[] = [];
  * Controls for the bars that appear on a tap in the middle of the page (3.3).
  * Bookmarks, search, annotations and profile switching join as they are built.
  */
-export const CONTROLS = ["back", "title", "contents", "look", "flow", "prevChapter", "slider", "nextChapter", "percent"] as const;
+export const CONTROLS = ["back", "title", "contents", "look", "flow", "prevChapter", "slider", "nextChapter", "percent", "bookmarkSet", "bookmarkGo"] as const;
+/** The reading bookmark's controls (C7): drawn only while the bookmark is on. */
+export const BOOKMARK_CONTROLS = ["bookmarkSet", "bookmarkGo"] as const;
 /**
  * The bars on a middle tap (C5): the top bar, and the bottom panel's upper
  * (quick) and lower rows. Each is three zones, start, centre and end, like the
@@ -106,7 +108,23 @@ export const CONTROL_LABELS = ["labels", "icons"] as const;
  * What a gesture can do (3.5): the controls' actions, plus turning a page and
  * showing the bars. The page runs a turn itself; the rest go to the app.
  */
-export const ACTIONS = ["none", "prevPage", "nextPage", "bars", "contents", "look", "prevChapter", "nextChapter", "flow", "back"] as const;
+export const ACTIONS = [
+  "none",
+  "prevPage",
+  "nextPage",
+  "bars",
+  "contents",
+  "look",
+  "prevChapter",
+  "nextChapter",
+  "flow",
+  "back",
+  "bookmarkSet",
+  "bookmarkGo",
+  "bookmarkRemove",
+] as const;
+/** Where a book opens (C7): where it was last read, or at its reading bookmark when it has one. */
+export const BOOKMARK_OPEN_AT = ["lastRead", "bookmark"] as const;
 /**
  * The library shelf (C6). Its look follows the profile like the reading look,
  * but never one book, so profile and Everywhere only. Defaults draw the shelf
@@ -125,6 +143,7 @@ export const SHELF_BACKGROUNDS = ["theme", "custom"] as const;
 /** The font of the titles on the shelf: the app's own, or one of the phone's families (C6b). Reading fonts live in the page, not the app. */
 export const SHELF_FONTS = ["app", "serif", "sans", "mono"] as const;
 const SHELF = { group: "library", scopes: PROFILE_UP, relayout: false, depth: "standard" } as const;
+const BOOKMARK = { group: "bookmark", scopes: PROFILE_UP, relayout: false, depth: "standard" } as const;
 const ZONE = { catalog: CONTROLS, max: 6, group: "layout", scopes: NOT_SESSION, relayout: false, depth: "standard" } as const;
 const STYLE = { group: "barStyle", scopes: NOT_SESSION, relayout: false, depth: "standard" } as const;
 const ARRANGE = { choices: ARRANGEMENTS, group: "layout", scopes: NOT_SESSION, relayout: false, depth: "standard" } as const;
@@ -197,6 +216,10 @@ export const SETTINGS = [
   { key: "library.background", type: "choice", default: "theme", choices: SHELF_BACKGROUNDS, ...SHELF },
   { key: "library.backgroundColour", type: "colour", default: "#f4f1ea", ...SHELF },
   { key: "library.titleFont", type: "choice", default: "app", choices: SHELF_FONTS, ...SHELF },
+  // The reading bookmark (C7). Off by default, so the minimal bars stay minimal.
+  { key: "bookmark.enabled", type: "boolean", default: false, ...BOOKMARK },
+  { key: "bookmark.confirmMove", type: "boolean", default: true, ...BOOKMARK },
+  { key: "bookmark.openAt", type: "choice", default: "lastRead", choices: BOOKMARK_OPEN_AT, ...BOOKMARK },
   { key: "library.pillPadding", type: "number", default: 14, min: 4, max: 28, step: 2, ...SHELF },
   { key: "library.pillGap", type: "number", default: 10, min: 0, max: 24, step: 2, ...SHELF },
   { key: "library.pillRadius", type: "number", default: 28, min: 0, max: 32, step: 2, ...SHELF },

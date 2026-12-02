@@ -8,10 +8,12 @@ import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { setReaderDebug } from "@/debug/matrix-command";
 import { classifyEncryption } from "@/domain/drm";
 import { findBook, type Flow, type PositionReport } from "@/domain/library";
+import { cleanPosition } from "@/domain/position";
+import { markPlace, markPosition, sameMarkPlace, type ReadingMark } from "@/domain/reading-mark";
 import { adjacentChapter, currentEntry, type NavEntry } from "@/domain/navigation";
 import { EMPTY_SPEED, recordTurn, speedOf, timeLeft, type Speed, type SpeedState } from "@/domain/reading-speed";
 import { t } from "@/i18n";
-import { flushLibrary, getLibrary, loadLibrary, saveFlow, saveOpened, savePosition, useLibrary } from "@/library/store";
+import { flushLibrary, getLibrary, loadLibrary, saveFlow, saveOpened, savePosition, saveReadingMark, useLibrary } from "@/library/store";
 import { appendNote, bookUrl, ensureLoopback, isServing, readerUrl, registerBook } from "@/renderer/book-url";
 import { decideOpen } from "@/renderer/open-decision";
 import { parseReaderMessage, type HostAction } from "@/renderer/protocol";
@@ -27,7 +29,9 @@ import { TurnOverlay, type TurnOverlayHandle } from "@/reader/TurnOverlay";
 import { useReduceMotion } from "@/reader/useReduceMotion";
 import { chromeFor, ChromeProvider } from "@/reader/chrome";
 import { TocPanel } from "@/reader/TocPanel";
+import { resolvedFor } from "@/settings/customization";
 import { gestureMap } from "@/settings/gestures";
+import { confirm } from "@/ui/confirm";
 import { useLook } from "@/reader/useLook";
 
 type ReaderWebView = WebView<object>;
@@ -47,7 +51,8 @@ const SAVE_EVERY_MS = 1500;
 
 export default function BookScreen() {
   const strings = t().book;
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `at`: "bookmark" or "last" from the library sheet; otherwise the bookmark.openAt setting decides (C7).
+  const { id, at: openParam } = useLocalSearchParams<{ id: string; at?: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const library = useLibrary();
@@ -79,6 +84,19 @@ export default function BookScreen() {
   /** True while Reading Look (or any screen) is on top of the reader; the book stays open underneath. */
   const lookOpenRef = useRef(false);
   const [backStack, setBackStack] = useState<{ depth: number; label: string | null }>({ depth: 0, label: null });
+  // Open at the reading bookmark: the book opens where it was left, then jumps there, so the Back pill returns to the last-read page.
+  const [openAtMark] = useState(() => {
+    if (!id || openParam === "last") return false;
+    const mark = findBook(getLibrary(), id)?.readingMark ?? null;
+    return mark !== null && (openParam === "bookmark" || resolvedFor(getLibrary().custom, id)["bookmark.openAt"] === "bookmark");
+  });
+  const markPending = useRef(openAtMark);
+  // Keeps the opening cover up until that jump lands, so the last-read page doesn't flash first.
+  const [holding, setHolding] = useState(openAtMark);
+  // The visible page's chapter and first words, for a bookmark set here.
+  const pageText = useRef<{ chapter: string | null; excerpt: string | null }>({ chapter: null, excerpt: null });
+  const [toast, setToast] = useState<{ text: string; undo: (() => void) | null } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const answered = useRef(false);
   const lastSaved = useRef(0);
   const pending = useRef<PositionReport | null>(null);
@@ -228,6 +246,10 @@ export default function BookScreen() {
         setBackStack({ depth: 0, label: null });
         setPhase("reading");
         setNotice(null);
+        if (markPending.current) {
+          markPending.current = false;
+          if (!goToMark()) setHolding(false);
+        }
         return;
       case "relocate": {
         note({
@@ -246,6 +268,7 @@ export default function BookScreen() {
           sectionFraction: message.sectionFraction,
         };
         latest.current = report;
+        pageText.current = { chapter: message.tocLabel, excerpt: message.excerpt };
         canGoBack.current = message.canGoBack;
         setFraction(message.fraction);
         setStartFraction(message.startFraction);
@@ -266,6 +289,7 @@ export default function BookScreen() {
         });
         pending.current = report;
         if (Date.now() - lastSaved.current > SAVE_EVERY_MS) flush();
+        if (holding && !markPending.current) setHolding(false);
         return;
       }
       case "action":
@@ -361,6 +385,20 @@ export default function BookScreen() {
     }, [flush]),
   );
 
+  // The opening cover never outstays a jump that doesn't land (a bookmark that no longer resolves).
+  useEffect(() => {
+    if (!holding || phase !== "reading") return;
+    const timer = setTimeout(() => setHolding(false), 2000);
+    return () => clearTimeout(timer);
+  }, [holding, phase]);
+
+  useEffect(
+    () => () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    },
+    [],
+  );
+
   // Save the position every so often while reading, not on every relocate.
   useEffect(() => {
     const timer = setInterval(flush, SAVE_EVERY_MS);
@@ -411,7 +449,13 @@ export default function BookScreen() {
     }, CAPTURE_AFTER_MS);
   }
 
-  /** The page asks to turn: put the picture up first, then let it turn underneath. A turn during an animation ends it. */
+  /**
+   * The page asks to turn: put the picture up first, then let it turn
+   * underneath. A turn during an animation ends it. Without a picture yet (a
+   * quick second turn, or the first after a note, Contents or Reading look
+   * closed), one is taken now rather than turning without the animation
+   * (Omer, 2026-12-02: turns often didn't animate).
+   */
   async function startTurn(direction: 1 | -1) {
     const overlay = overlayRef.current;
     const asked = performance.now();
@@ -419,6 +463,10 @@ export default function BookScreen() {
     // The page is about to move; its relocate asks for the next picture.
     if (captureTimer.current) clearTimeout(captureTimer.current);
     captureTimer.current = null;
+    if (overlay && !overlay.ready()) {
+      const ms = await overlay.capture();
+      note({ phase: "turn-capture", id, ms, onDemand: true });
+    }
     const shown = overlay ? await overlay.show(direction) : false;
     post({ type: "turn-go", id });
     if (shown) {
@@ -450,7 +498,109 @@ export default function BookScreen() {
       case "back":
         router.back();
         return;
+      case "bookmarkSet":
+        setMarkHere();
+        return;
+      case "bookmarkGo":
+        goToMark();
+        return;
+      case "bookmarkRemove":
+        removeMark();
+        return;
     }
+  }
+
+  /** A short message over the page, with Undo for 5 s when there is something to undo. */
+  function showToast(text: string, undo: (() => void) | null = null) {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast({ text, undo });
+    toastTimer.current = setTimeout(() => setToast(null), undo ? 5000 : 2500);
+  }
+
+  /** The bookmark as stored now, not as of the last render (a dialog's button can run later). */
+  function currentMark(): ReadingMark | null {
+    return id ? (findBook(getLibrary(), id)?.readingMark ?? null) : null;
+  }
+
+  const placeOfMark = (mark: ReadingMark) => markPlace(mark, strings.markPercent);
+
+  /**
+   * Set bookmark (C7): puts it on the visible page. Moving one that is
+   * elsewhere asks first, unless the reader turned that off; then Undo.
+   * This and Remove are the only writes to the bookmark.
+   */
+  function setMarkHere() {
+    const here = latest.current;
+    if (!id || !here) return;
+    const was = currentMark();
+    if (sameMarkPlace(was, here.cfi)) {
+      showToast(strings.markAlready);
+      return;
+    }
+    const next: ReadingMark = { ...cleanPosition(here), chapter: pageText.current.chapter, excerpt: pageText.current.excerpt, setAt: Date.now() };
+    const put = (text: string) => {
+      note({ phase: "bookmark-set", id, cfi: next.cfi, moved: was !== null });
+      void saveReadingMark(id, next);
+      showToast(text, () => void saveReadingMark(id, was));
+    };
+    if (!was) {
+      put(strings.markSetDone);
+      return;
+    }
+    if (!reader.settings["bookmark.confirmMove"]) {
+      put(strings.markMoved);
+      return;
+    }
+    confirm({
+      title: strings.markMoveTitle,
+      body: strings.markMoveBody(placeOfMark(was)),
+      chrome,
+      buttons: [
+        { text: strings.cancel, style: "cancel" },
+        { text: strings.markMove, onPress: () => put(strings.markMoved) },
+      ],
+    });
+  }
+
+  /** Go to bookmark: a jump, so it never moves the bookmark and the Back pill returns. False when there is none. */
+  function goToMark(): boolean {
+    const mark = currentMark();
+    if (!id || !mark) {
+      showToast(strings.markNone);
+      return false;
+    }
+    note({ phase: "bookmark-go", id, cfi: mark.cfi, from: latest.current?.cfi ?? null });
+    post({ type: "goto", id, target: { mark: markPosition(mark) } });
+    return true;
+  }
+
+  function removeMark() {
+    const mark = currentMark();
+    if (!id || !mark) {
+      showToast(strings.markNone);
+      return;
+    }
+    note({ phase: "bookmark-remove", id });
+    void saveReadingMark(id, null);
+    showToast(strings.markRemoved, () => void saveReadingMark(id, mark));
+  }
+
+  /** A long press on Set: where the bookmark is, and Remove. */
+  function markMenu() {
+    const mark = currentMark();
+    if (!mark) {
+      showToast(strings.markNone);
+      return;
+    }
+    confirm({
+      title: strings.markMenuTitle,
+      body: strings.markMenuBody(placeOfMark(mark), mark.excerpt),
+      chrome,
+      buttons: [
+        { text: strings.cancel, style: "cancel" },
+        { text: strings.markRemove, style: "destructive", onPress: removeMark },
+      ],
+    });
   }
 
   function stepChapter(dir: "prev" | "next") {
@@ -572,7 +722,7 @@ export default function BookScreen() {
           />
         ) : null}
         {phase === "reading" ? <LightVeil dimmer={reader.settings["light.dimmer"]} warmth={reader.settings["light.warmth"]} /> : null}
-      {phase === "starting" || phase === "opening" ? (
+      {phase === "starting" || phase === "opening" || holding ? (
           <View style={[styles.overlay, { backgroundColor: reader.look.page }]} pointerEvents="none">
             <ActivityIndicator size="large" color={reader.look.muted} />
             <Text style={[styles.overlayText, { color: reader.look.ink }]}>{strings.opening}</Text>
@@ -604,6 +754,10 @@ export default function BookScreen() {
             onScrub={setScrubbing}
             onLook={showLook}
             onBottomHeight={setBottomHeight}
+            marked={Boolean(book?.readingMark)}
+            onMarkSet={setMarkHere}
+            onMarkGo={() => void goToMark()}
+            onMarkMenu={markMenu}
           />
         ) : null}
         {phase === "reading" && !tocOpen && !scrubbing ? (
@@ -627,6 +781,23 @@ export default function BookScreen() {
               if (entry.href) jumpTo({ href: entry.href });
             }}
           />
+        ) : null}
+        {toast && !notice ? (
+          <View style={[styles.notice, styles.toast, { backgroundColor: chrome.sheet, borderColor: chrome.line }, { bottom: controls ? Math.max(bottomHeight, insets.bottom) + 8 : insets.bottom + 72 }]} accessibilityLiveRegion="polite">
+            <Text style={[styles.noticeText, styles.toastText, { color: chrome.sheetInk }]}>{toast.text}</Text>
+            {toast.undo ? (
+              <Pressable
+                onPress={() => {
+                  toast.undo?.();
+                  setToast(null);
+                }}
+                accessibilityRole="button"
+                hitSlop={8}
+              >
+                <Text style={[styles.noticeText, styles.undo, { color: chrome.accent }]}>{strings.undo}</Text>
+              </Pressable>
+            ) : null}
+          </View>
         ) : null}
         {notice ? (
           <Pressable style={[styles.notice, { backgroundColor: chrome.sheet, borderColor: chrome.line }, { bottom: controls ? Math.max(bottomHeight, insets.bottom) + 8 : insets.bottom + 72 }]} onPress={() => setNotice(null)}>
@@ -661,6 +832,9 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   noticeText: { fontSize: 14, textAlign: "center" },
+  toast: { flexDirection: "row", alignItems: "center", gap: 12 },
+  toastText: { flex: 1, textAlign: "left" },
+  undo: { fontWeight: "600" },
 });
 
 function secondsLeft(left: { chapter: number | null; book: number | null }) {
@@ -668,4 +842,5 @@ function secondsLeft(left: { chapter: number | null; book: number | null }) {
 }
 
 // Long enough for the page to settle after a turn, and for header and footer lines to update.
-const CAPTURE_AFTER_MS = 300;
+// The picture is also taken on demand when a turn finds none, so this only needs to be short enough to usually win.
+const CAPTURE_AFTER_MS = 150;

@@ -530,7 +530,19 @@ export async function goTo(message) {
       // The saved CFI if it still resolves to its section, else the section and offset, else the book fraction.
       const { target: where, plan } = restoreTarget(view, target.mark);
       if (!where) return false;
-      if (plan.kind === "cfi") return goToStart(view, where);
+      if (plan.kind === "cfi") {
+        try {
+          if (await goToStart(view, where)) return true;
+        } catch (error) {
+          // The section resolves but the place inside it doesn't (a damaged path or offset): foliate only finds
+          // that out while going there (Codex review of PR #23).
+          console.warn("bookmark CFI did not resolve inside its section", error);
+        }
+        const fallback = restoreTarget(view, { ...target.mark, cfi: null }).target;
+        if (!fallback) return false;
+        await view.renderer.goTo(view.resolveNavigation(fallback));
+        return true;
+      }
       await view.renderer.goTo(view.resolveNavigation(where));
       return true;
     });

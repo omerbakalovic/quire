@@ -286,7 +286,7 @@ export async function openForReading(message, reply, askDecision) {
     reply({ type: "refused", id, kind: opened.report.kind });
     return;
   }
-  current = { id, view: opened.view, popup, jumps };
+  current = { id, view: opened.view, popup, jumps, reply };
   const view = opened.view;
   view.renderer?.addEventListener?.("relocate", (event) => noteRelocate(view, event.detail?.reason));
   applyMargin(opened.view);
@@ -444,6 +444,11 @@ export function firstCharacter(range) {
 
 export async function turn(message) {
   if (!current || current.id !== message.id) return false;
+  // A turn the app asks for as if tapped, with the page-turn style (Reading look's Turns page shows a style this way).
+  if (message.animate === true) {
+    runAction(message.dir === "prev" ? "prevPage" : "nextPage", { view: current.view, reply: current.reply, id: current.id, popup: current.popup, physical: true });
+    return true;
+  }
   if (message.dir === "prev") await current.view.prev();
   else await current.view.next();
   return true;

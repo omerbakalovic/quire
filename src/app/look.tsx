@@ -5,7 +5,18 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { findBook } from "@/domain/library";
 import { t } from "@/i18n";
-import { getLibrary, loadLibrary, revertCustomization, saveSetting, saveSettingsIn, saveUserTheme, useLibrary } from "@/library/store";
+import {
+  getLibrary,
+  loadLibrary,
+  resetBookGroups,
+  resetGlobalGroups,
+  resetProfileGroups,
+  revertCustomization,
+  saveSetting,
+  saveSettingsIn,
+  saveUserTheme,
+  useLibrary,
+} from "@/library/store";
 import { BarsEditor } from "@/look/BarsEditor";
 import { LibraryPreview } from "@/look/LibraryPreview";
 import { PreviewPane } from "@/look/PreviewPane";
@@ -16,8 +27,23 @@ import { ThemeEditor } from "@/look/ThemeEditor";
 import { ChromeProvider, chromeFor } from "@/reader/chrome";
 import { appThemeId, changedSince, resolvedFor, type Customization } from "@/settings/customization";
 import { formatNumber } from "@/settings/customize";
-import { defaultTarget, editorLayers, isTab, layerOf, MIN_SETTINGS_HEIGHT, originOf, previewHeight, TABS, targetsFor, validTarget, type Tab, type Target } from "@/settings/look-editor";
-import { THEME_IDS, type SettingKey } from "@/settings/registry";
+import {
+  defaultTarget,
+  editorLayers,
+  isTab,
+  layerOf,
+  originOf,
+  PREVIEW_SHARE,
+  previewHeight,
+  TAB_GROUPS,
+  TABS,
+  targetsFor,
+  validTarget,
+  type Tab,
+  type Target,
+} from "@/settings/look-editor";
+import { THEME_IDS, TURN_STYLES, type SettingKey } from "@/settings/registry";
+import { EMPTY_HISTORY, popStep, recordChange, type UndoHistory } from "@/settings/undo";
 import { barDraftChanged, barDraftValues, draftFrom, rebased, withDraft, type BarDraft, type BarEdit } from "@/settings/bar-editor";
 import type { Values } from "@/settings/layers";
 import { draftChanged, themesWithDraft, type Draft } from "@/settings/theme-editor";
@@ -26,13 +52,14 @@ import { confirm } from "@/ui/confirm";
 
 /**
  * Reading Look (docs/customization-roadmap.md, C1): the one editor for the
- * reading look, from Settings or from Aa in a book. The top stays put:
- * profiles, text size, theme, and where changes are saved, with Revert.
- * Everything else is in tabs. Opened from a book, the book stays open under
- * this screen and follows every change; Back returns to the same place.
+ * reading look, from Settings or from Aa in a book. Its main page holds the
+ * quick things (profile, text size, theme, where changes are saved) and a
+ * list of sections; each section opens as a page of its own, so its settings
+ * get the screen rather than a strip under the preview (Omer, 2026-12-02).
+ * Every page says where it is and what is being edited, and has Undo.
+ * Opened from a book, the book stays open under this screen and follows every
+ * change; Back returns to the same place.
  */
-/** The tab last open, for the next time Reading Look opens without one asked for. */
-let lastTab: Tab = "text";
 
 export default function LookScreen() {
   const params = useLocalSearchParams<{ book?: string; tab?: string }>();
@@ -57,15 +84,14 @@ export default function LookScreen() {
   const window = useWindowDimensions();
   const [preview, setPreview] = useState(true);
   // Heights of the screen and of everything fixed above the settings list, so the preview never squeezes the list out.
-  const [heights, setHeights] = useState({ screen: 0, top: 0, toggle: 0, tabs: 0 });
+  const [heights, setHeights] = useState({ screen: 0, context: 0, toggle: 0 });
   const measure = (part: keyof typeof heights) => (event: LayoutChangeEvent) => {
     const height = event.nativeEvent.layout.height;
     // The screen is measured without the keyboard, so the top doesn't move between fixed and scrolling while typing.
     if (part === "screen" && Keyboard.isVisible()) return;
     setHeights((old) => (old[part] === height ? old : { ...old, [part]: height }));
   };
-  const free = heights.screen > 0 ? heights.screen - heights.top - heights.toggle - heights.tabs : null;
-  const pinTop = free === null || free >= MIN_SETTINGS_HEIGHT;
+  const free = heights.screen > 0 ? heights.screen - heights.context - heights.toggle : null;
   // The keyboard folds the preview away (kept loaded) so the field being typed into stays in view.
   // The keyboard's height while it is up, else 0. The window doesn't shrink for it (edge to edge), so the list
   // gets that much extra room at its end, and a field near the end can still scroll above it (emulator run 21).
@@ -92,13 +118,14 @@ export default function LookScreen() {
       hidden.remove();
     };
   }, []);
-  const paneHeight = previewHeight(window, free);
-  const [tab, setTabState] = useState<Tab>(isTab(params.tab) ? params.tab : lastTab);
-  // Reopened from the book's Aa, Reading Look comes back on the tab last used (emulator run 33).
-  const setTab = (next: Tab) => {
-    lastTab = next;
-    setTabState(next);
-  };
+  // The open section, or null for the main page. Asked for by name (Settings' "Library look"), it opens
+  // straight away, and Back leaves Reading look rather than stopping at the main page.
+  const [section, setSection] = useState<Tab | null>(isTab(params.tab) ? params.tab : null);
+  const [direct, setDirect] = useState(isTab(params.tab));
+  const tab: Tab = section ?? "text";
+  const paneHeight = previewHeight(window, free, section === null ? PREVIEW_SHARE.hub : section === "turns" ? PREVIEW_SHARE.turns : PREVIEW_SHARE.section);
+  // A style picked on the Turns page plays once on the sample page.
+  const [demo, setDemo] = useState(0);
   const [chosen, setTarget] = useState<Target>(() => defaultTarget(custom, bookId));
   const target = validTarget(custom, bookId, chosen);
   const layers = useMemo(() => editorLayers(custom, bookId), [custom, bookId]);
@@ -108,6 +135,27 @@ export default function LookScreen() {
   const chrome = chromeFor(theme);
   const profile = custom.profiles.find((p) => p.id === custom.activeProfile) ?? null;
   const changed = changedSince(custom, snapshot.current);
+
+  // Undo, one step at a time, through every change made since Reading look opened (Omer, 2026-12-02).
+  const [history, setHistory] = useState<UndoHistory>(EMPTY_HISTORY);
+  const seen = useRef<Customization | null>(null);
+  const undoing = useRef(false);
+  useEffect(() => {
+    void loadLibrary().then(() => {
+      // Changes count from the library as loaded, not from the empty one before it.
+      seen.current ??= getLibrary().custom;
+    });
+  }, []);
+  useEffect(() => {
+    const before = seen.current;
+    if (before === null) return;
+    seen.current = custom;
+    if (undoing.current) {
+      undoing.current = false;
+      return;
+    }
+    if (before !== custom) setHistory((h) => recordChange(h, before, custom, Date.now()));
+  }, [custom]);
 
   // The theme editor's draft (roadmap 2.6): the preview shows it, nothing else changes until Save.
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -171,7 +219,19 @@ export default function LookScreen() {
   // Leaving with unsaved changes asks first: Save, Discard or Keep editing.
   const themeUnsaved = draft !== null && draftChanged(draft);
   const barsUnsaved = barDraft !== null && barDraftChanged(barDraft, settings);
-  usePreventRemove(themeUnsaved || barsUnsaved, ({ repeat }) => {
+  // Back from a section goes to the main page (unless the section was opened by name); unsaved drafts ask first.
+  // ✕ closes Reading look from any page, straight back to the book.
+  const [closing, setClosing] = useState(false);
+  useEffect(() => {
+    if (closing) router.back();
+  }, [closing, router]);
+  const leavingSection = section !== null && !direct && !closing;
+  usePreventRemove(themeUnsaved || barsUnsaved || leavingSection, ({ repeat }) => {
+    const go = () => (leavingSection ? toMain() : repeat());
+    if (!themeUnsaved && !barsUnsaved) {
+      go();
+      return;
+    }
     const title =
       themeUnsaved && barsUnsaved
         ? strings.bars.leaveBoth
@@ -187,10 +247,10 @@ export default function LookScreen() {
           style: "destructive",
           onPress: () => {
             cancelAll();
-            repeat();
+            go();
           },
         },
-        { text: strings.themes.leaveSave, onPress: () => void saveAll().then(repeat) },
+        { text: strings.themes.leaveSave, onPress: () => void saveAll().then(go) },
       ],
       chrome,
     });
@@ -198,7 +258,43 @@ export default function LookScreen() {
 
   const revert = () => {
     void revertCustomization(snapshot.current);
+    setHistory(EMPTY_HISTORY);
+    undoing.current = true;
     showNotice(strings.reverted);
+  };
+
+  // Read at press time, so an Undo offered in a notice undoes the change it announced.
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  const undo = () => {
+    const step = popStep(historyRef.current);
+    if (!step) {
+      showNotice(strings.nothingToUndo);
+      return;
+    }
+    undoing.current = true;
+    setHistory(step.history);
+    void revertCustomization(step.to);
+    showNotice(strings.undone);
+  };
+
+  /** Reset a section: what the target layer sets for its groups is cleared. Undo brings it back. */
+  const resetSection = (which: Tab) => {
+    touched.current = true;
+    const groups = [...TAB_GROUPS[which]];
+    if (target === "book" && bookId) void resetBookGroups(bookId, groups);
+    else if (target === "profile") void resetProfileGroups(groups);
+    else void resetGlobalGroups(groups);
+    showNotice(strings.resetDone(strings.tabs[which]), undo);
+  };
+
+  const openSection = (next: Tab) => {
+    scrollY.current = 0;
+    setSection(next);
+  };
+  const toMain = () => {
+    setDirect(false);
+    setSection(null);
   };
 
   const targetName = (option: Target) =>
@@ -239,10 +335,55 @@ export default function LookScreen() {
     );
   };
 
-  // The top: fixed while the settings list keeps room under it, so a quick change is Aa → change → Back.
-  // In a short window (a landscape phone) it scrolls with the list instead (emulator run 19).
-  const fixedTop = (
-    <View style={[styles.top, !pinTop && styles.topInList, { borderBottomColor: chrome.line }]} onLayout={measure("top")}>
+  const themeName = (id: string) => (words.themes as Record<string, string>)[id] ?? custom.themes.find((u) => u.id === id)?.name ?? id;
+
+  /** Where changes go, picked from a short list. */
+  const pickTarget = () =>
+    confirm({
+      title: strings.savingPick,
+      body: help,
+      chrome,
+      buttons: [
+        ...targetsFor(custom, bookId).map((option) => ({ text: (option === target ? "✓ " : "") + targetName(option), onPress: () => setTarget(option) })),
+        { text: strings.themes.cancel, style: "cancel" as const },
+      ],
+    });
+
+  // Every page says where it is and what is being edited, so it is clear what a change will touch (Omer, 2026-12-02).
+  const context = (
+    <View style={[styles.context, { borderBottomColor: chrome.line }]} onLayout={measure("context")}>
+      <View style={styles.path} accessibilityRole="header">
+        {section === null ? (
+          <Text style={[styles.pathText, styles.bold, { color: chrome.ink }]}>{strings.path}</Text>
+        ) : (
+          <>
+            <Pressable onPress={toMain} accessibilityRole="link" accessibilityLabel={strings.pathHome} hitSlop={8}>
+              <Text style={[styles.pathText, { color: chrome.accent }]}>{strings.path}</Text>
+            </Pressable>
+            <Text style={[styles.pathText, { color: chrome.muted }]}>›</Text>
+            <Text style={[styles.pathText, styles.bold, { color: chrome.ink }]}>{strings.tabs[section]}</Text>
+          </>
+        )}
+      </View>
+      <View style={styles.editing}>
+        <Text style={[styles.small, { color: chrome.muted }]} numberOfLines={1}>
+          {[
+            profile ? strings.editingProfile(profile.name) : strings.editingNoProfile,
+            draft ? strings.editingDraft(draft.theme.name.trim() || themeName(draft.theme.base)) : strings.editingTheme(themeName(settings["theme.id"])),
+          ].join("  ·  ")}
+        </Text>
+        <Pressable onPress={pickTarget} accessibilityRole="button" accessibilityHint={help} hitSlop={6} style={[styles.targetChip, { borderColor: chrome.line }]}>
+          <Text style={[styles.small, { color: chrome.ink }]} numberOfLines={1}>
+            {strings.savingShort(targetName(target))} ▾
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+
+  // The main page's quick things: a one-tap change is Aa → change → Back.
+  const quick = (
+    <View style={styles.quick}>
       <ProfileBar custom={custom} onNotice={showNotice} />
       <SettingSlider
         settingKey="type.fontSize"
@@ -257,13 +398,12 @@ export default function LookScreen() {
         {[...THEME_IDS, ...custom.themes.map((u) => u.id)].map((id) => {
           const swatch = themeFor(id, custom.themes);
           const on = settings["theme.id"] === id;
-          const name = (words.themes as Record<string, string>)[id] ?? custom.themes.find((u) => u.id === id)?.name ?? id;
           return (
             <Pressable
               key={id}
               onPress={() => (draft ? showNotice(strings.themes.locked) : change("theme.id", id))}
               accessibilityRole="button"
-              accessibilityLabel={`${strings.theme}: ${name}`}
+              accessibilityLabel={`${strings.theme}: ${themeName(id)}`}
               accessibilityState={{ selected: on }}
               style={[styles.swatch, { backgroundColor: swatch.page, borderColor: on ? chrome.accent : swatch.inkMuted }, on && styles.swatchOn, draft && styles.dim]}
             >
@@ -273,22 +413,60 @@ export default function LookScreen() {
         })}
       </ScrollView>
       {note(themeOrigin, "theme.id", strings.theme)}
-      <View style={styles.targetRow}>
-        <Text style={[styles.small, { color: chrome.muted }]}>{strings.savingTo}</Text>
-        {/* Wraps rather than scrolls, so "This book" is never hidden off the edge (phone run 16). */}
-        <View style={[styles.chips, styles.wrap]}>
-          {targetsFor(custom, bookId).map((option) => chip(option, targetName(option), option === target, () => setTarget(option)))}
-        </View>
-      </View>
     </View>
   );
+
+  const sectionList = (
+    <View style={styles.sections}>
+      <Text style={[styles.small, { color: chrome.muted }]}>{strings.sections}</Text>
+      {TABS.map((option) => (
+        <Pressable
+          key={option}
+          onPress={() => openSection(option)}
+          accessibilityRole="button"
+          accessibilityHint={strings.sectionHelp[option]}
+          style={({ pressed }) => [styles.sectionRow, { borderColor: chrome.line }, pressed && styles.pressed]}
+        >
+          <View style={styles.sectionText}>
+            <Text style={[styles.sectionName, { color: chrome.ink }]}>{strings.tabs[option]}</Text>
+            <Text style={[styles.small, { color: chrome.muted }]} numberOfLines={2}>
+              {strings.sectionHelp[option]}
+            </Text>
+          </View>
+          <Text style={[styles.chevron, { color: chrome.muted }]}>›</Text>
+        </Pressable>
+      ))}
+      {changed ? (
+        <Pressable onPress={revert} accessibilityRole="button" accessibilityLabel={strings.revertLabel} style={styles.revertRow} hitSlop={6}>
+          <Text style={[styles.small, styles.underline, { color: chrome.accent }]}>{strings.revertAll}</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+
+  // The Turns page: the sample page is where styles are tried. A tap on its sides turns it; a style picked
+  // here plays on it at once (Omer, 2026-12-02: turns should be tried on the page, not picked from a list).
+  const turnStrip =
+    section === "turns" ? (
+      <View style={[styles.turnStrip, { backgroundColor: chrome.panel, borderTopColor: chrome.line }]}>
+        <Text style={[styles.small, { color: chrome.muted }]}>{strings.turnsHint}</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} accessibilityLabel={strings.turnStyles}>
+          {TURN_STYLES.map((option) =>
+            chip(option, t().customize.turns[option] ?? option, settings["turn.style"] === option, () => {
+              change("turn.style", option);
+              if (option !== "none") setDemo((n) => n + 1);
+            }),
+          )}
+        </ScrollView>
+      </View>
+    ) : null;
 
   return (
     <ChromeProvider chrome={chrome}>
       <View style={[styles.screen, { backgroundColor: chrome.panel }]} onLayout={measure("screen")}>
         <Stack.Screen
           options={{
-            title: strings.title,
+            title: section === null ? strings.title : strings.tabs[section],
             headerStyle: { backgroundColor: chrome.panel },
             headerTintColor: chrome.ink,
             headerRight: () => (
@@ -303,13 +481,13 @@ export default function LookScreen() {
                     </Pressable>
                   </>
                 ) : null}
-                {!editing && changed ? (
-                  <Pressable onPress={revert} accessibilityRole="button" accessibilityLabel={strings.revertLabel} hitSlop={8}>
-                    <Text style={[styles.headerLink, { color: chrome.accent }]}>{strings.revert}</Text>
+                {!editing && history.steps.length > 0 ? (
+                  <Pressable onPress={undo} accessibilityRole="button" accessibilityLabel={strings.undoLabel} hitSlop={8}>
+                    <Text style={[styles.headerLink, { color: chrome.accent }]}>↶ {strings.undoStep}</Text>
                   </Pressable>
                 ) : null}
                 {bookId && !editing ? (
-                  <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel={strings.close} hitSlop={8}>
+                  <Pressable onPress={() => setClosing(true)} accessibilityRole="button" accessibilityLabel={strings.close} hitSlop={8}>
                     <Text style={[styles.headerLink, { color: chrome.ink }]}>✕</Text>
                   </Pressable>
                 ) : null}
@@ -317,7 +495,7 @@ export default function LookScreen() {
             ),
           }}
         />
-        {pinTop ? fixedTop : null}
+        {context}
         {/* The live sample page (roadmap C2): the real reader page with the sample chapter. */}
         <Pressable
           onPress={() => setPreview((v) => !v)}
@@ -332,84 +510,106 @@ export default function LookScreen() {
         </Pressable>
         {preview && paneHeight > 0 ? (
           <View style={{ height: keyboard > 0 ? 0 : paneHeight }}>
-            {tab === "library" ? <LibraryPreview settings={previewSettings} library={library} /> : null}
-            {/* Kept loaded under the library preview, so coming back to another tab doesn't reload the page. */}
-            <View style={tab === "library" ? styles.hidden : styles.fill}>
-              <PreviewPane settings={previewSettings} fonts={custom.fonts} themes={previewThemes} showBars={tab === "bars"} />
+            {section === "library" ? <LibraryPreview settings={previewSettings} library={library} /> : null}
+            {/* Kept loaded under the library preview, so coming back to another page doesn't reload the sample. */}
+            <View style={section === "library" ? styles.hidden : styles.fill}>
+              <PreviewPane
+                settings={previewSettings}
+                fonts={custom.fonts}
+                themes={previewThemes}
+                showBars={section === "bars"}
+                turns={section === "turns" ? { style: settings["turn.style"], durationMs: settings["turn.duration"], demo } : undefined}
+              />
             </View>
           </View>
         ) : null}
-        <View style={[styles.tabs, { borderBottomColor: chrome.line }]} accessibilityRole="tablist" onLayout={measure("tabs")}>
-          {TABS.map((option) => (
-            <Pressable
-              key={option}
-              onPress={() => setTab(option)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: tab === option }}
-              style={[styles.tab, tab === option && { borderBottomColor: chrome.accent }]}
-            >
-              <Text
-                style={[styles.tabText, { color: tab === option ? chrome.ink : chrome.muted }, tab === option && styles.bold]}
-                numberOfLines={1}
-                // Seven tabs on a 360 dp screen with large text: the label shrinks rather than being cut (emulator run 40).
-                adjustsFontSizeToFit
-                minimumFontScale={0.6}
-              >
-                {strings.tabs[option]}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-        <ScrollView ref={listRef} scrollEnabled={!holding} onScroll={(event) => (scrollY.current = event.nativeEvent.contentOffset.y)} scrollEventThrottle={32} onLayout={(event) => setListHeight(event.nativeEvent.layout.height)} contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 48 + keyboard }]} keyboardShouldPersistTaps="handled">
-          {pinTop ? null : fixedTop}
-          <Text style={[styles.small, { color: chrome.muted }]}>{help}</Text>
-          {bookOverrides > 0 ? (
-            <Pressable onPress={() => setTarget("book")} accessibilityRole="button">
-              <Text style={[styles.small, { color: chrome.accent }]}>
-                {strings.bookOverrides(bookOverrides)} {strings.editBook} ›
-              </Text>
-            </Pressable>
-          ) : null}
-          {tab === "colours" ? (
-            <ThemeEditor
-              custom={custom}
-              current={settings["theme.id"]}
-              draft={draft}
-              onDraft={setDraft}
-              onChoose={(id) => change("theme.id", id)}
-              onNotice={showNotice}
-              onActive={setHolding}
-              // The part above the gesture bar: the list runs under it (emulator run 29).
-              listHeight={Math.max(0, listHeight - insets.bottom)}
-              onReveal={(view) => {
-                const content = listRef.current?.getInnerViewRef();
-                if (!view || !content) return;
-                view.measureLayout(content, (_x, y) => listRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true }));
-              }}
-            />
-          ) : null}
-          {tab === "bars" ? (
-            <BarsEditor
-              settings={settings}
-              draft={barDraft}
-              onDraft={setBarDraft}
-              onNotice={showNotice}
-              onActive={setHolding}
-              onReveal={(view) => {
-                const content = listRef.current?.getInnerViewRef();
-                if (!view || !content) return;
-                // As little scrolling as shows the whole panel above the gesture bar, so the item stays in view too.
-                view.measureLayout(content, (_x, y, _w, height) => {
-                  const visible = Math.max(0, listHeight - insets.bottom);
-                  const bottom = y + height + 8 - visible;
-                  if (bottom > scrollY.current) listRef.current?.scrollTo({ y: Math.min(bottom, Math.max(0, y - 8)), animated: true });
-                  else if (y - 8 < scrollY.current) listRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
-                });
-              }}
-            />
-          ) : null}
-          {tab === "colours" && draft ? null : (
-            <SettingRows tab={tab} layers={layers} target={target} custom={custom} bookId={bookId} onChange={change} onActive={setHolding} />
+        {turnStrip}
+        <ScrollView
+          ref={listRef}
+          key={section ?? "main"}
+          scrollEnabled={!holding}
+          onScroll={(event) => (scrollY.current = event.nativeEvent.contentOffset.y)}
+          scrollEventThrottle={32}
+          onLayout={(event) => setListHeight(event.nativeEvent.layout.height)}
+          contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 48 + keyboard }]}
+          keyboardShouldPersistTaps="handled"
+        >
+          {section === null ? (
+            <>
+              {quick}
+              {bookOverrides > 0 ? (
+                <Pressable onPress={() => setTarget("book")} accessibilityRole="button">
+                  <Text style={[styles.small, { color: chrome.accent }]}>
+                    {strings.bookOverrides(bookOverrides)} {strings.editBook} ›
+                  </Text>
+                </Pressable>
+              ) : null}
+              {sectionList}
+            </>
+          ) : (
+            <>
+              {bookOverrides > 0 ? (
+                <Pressable onPress={() => setTarget("book")} accessibilityRole="button">
+                  <Text style={[styles.small, { color: chrome.accent }]}>
+                    {strings.bookOverrides(bookOverrides)} {strings.editBook} ›
+                  </Text>
+                </Pressable>
+              ) : null}
+              {tab === "colours" ? (
+                <ThemeEditor
+                  custom={custom}
+                  current={settings["theme.id"]}
+                  draft={draft}
+                  onDraft={setDraft}
+                  onChoose={(id) => change("theme.id", id)}
+                  onNotice={showNotice}
+                  onActive={setHolding}
+                  // The part above the gesture bar: the list runs under it (emulator run 29).
+                  listHeight={Math.max(0, listHeight - insets.bottom)}
+                  onReveal={(view) => {
+                    const content = listRef.current?.getInnerViewRef();
+                    if (!view || !content) return;
+                    view.measureLayout(content, (_x, y) => listRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true }));
+                  }}
+                />
+              ) : null}
+              {tab === "bars" ? (
+                <BarsEditor
+                  settings={settings}
+                  draft={barDraft}
+                  onDraft={setBarDraft}
+                  onNotice={showNotice}
+                  onActive={setHolding}
+                  onReveal={(view) => {
+                    const content = listRef.current?.getInnerViewRef();
+                    if (!view || !content) return;
+                    // As little scrolling as shows the whole panel above the gesture bar, so the item stays in view too.
+                    view.measureLayout(content, (_x, y, _w, height) => {
+                      const visible = Math.max(0, listHeight - insets.bottom);
+                      const bottom = y + height + 8 - visible;
+                      if (bottom > scrollY.current) listRef.current?.scrollTo({ y: Math.min(bottom, Math.max(0, y - 8)), animated: true });
+                      else if (y - 8 < scrollY.current) listRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
+                    });
+                  }}
+                />
+              ) : null}
+              {tab === "colours" && draft ? null : (
+                <SettingRows tab={tab} layers={layers} target={target} custom={custom} bookId={bookId} onChange={change} onActive={setHolding} />
+              )}
+              {editing ? null : (
+                <View style={styles.resetBox}>
+                  <Pressable
+                    onPress={() => resetSection(tab)}
+                    accessibilityRole="button"
+                    accessibilityHint={strings.resetSectionHelp}
+                    style={[styles.resetButton, { borderColor: chrome.line }]}
+                  >
+                    <Text style={[styles.chipText, { color: chrome.danger }]}>{strings.resetSection(strings.tabs[tab])}</Text>
+                  </Pressable>
+                  <Text style={[styles.small, { color: chrome.muted }]}>{strings.resetSectionHelp}</Text>
+                </View>
+              )}
+            </>
           )}
         </ScrollView>
         {notice ? (
@@ -438,7 +638,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   hidden: { display: "none" },
   screen: { flex: 1 },
-  top: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 6, gap: 4, borderBottomWidth: StyleSheet.hairlineWidth },
   headerRight: { flexDirection: "row", alignItems: "center", gap: 18 },
   headerLink: { fontSize: 16, fontWeight: "600" },
   chips: { flexDirection: "row", gap: 8, alignItems: "center" },
@@ -453,14 +652,24 @@ const styles = StyleSheet.create({
   swatchOn: { borderWidth: 3 },
   dim: { opacity: 0.4 },
   swatchText: { fontSize: 14, fontWeight: "600" },
-  targetRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  wrap: { flex: 1, flexWrap: "wrap" },
+  context: { paddingHorizontal: 16, paddingVertical: 6, gap: 4, borderBottomWidth: StyleSheet.hairlineWidth },
+  path: { flexDirection: "row", alignItems: "center", gap: 6 },
+  pathText: { fontSize: 14 },
+  editing: { flexDirection: "row", alignItems: "center", gap: 8, justifyContent: "space-between" },
+  targetChip: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 3, flexShrink: 1, maxWidth: "55%" },
+  quick: { gap: 4 },
+  sections: { gap: 8, marginTop: 8 },
+  sectionRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1, borderRadius: 12 },
+  sectionText: { flex: 1, gap: 2 },
+  sectionName: { fontSize: 16, fontWeight: "600" },
+  chevron: { fontSize: 22 },
+  pressed: { opacity: 0.6 },
+  revertRow: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
+  turnStrip: { paddingHorizontal: 16, paddingVertical: 8, gap: 6, borderTopWidth: StyleSheet.hairlineWidth },
+  resetBox: { marginTop: 16, gap: 6 },
+  resetButton: { alignSelf: "flex-start", minHeight: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, justifyContent: "center" },
   previewToggle: { minHeight: 32, alignItems: "center", justifyContent: "center", borderBottomWidth: StyleSheet.hairlineWidth },
-  tabs: { flexDirection: "row", borderBottomWidth: StyleSheet.hairlineWidth },
-  tab: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderBottomWidth: 2, borderBottomColor: "transparent" },
-  tabText: { fontSize: 13 },
   body: { padding: 16, gap: 10 },
-  topInList: { marginHorizontal: -16, marginTop: -16 },
   notice: { position: "absolute", left: 16, right: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, padding: 14, borderRadius: 10 },
   noticeText: { fontSize: 15, flexShrink: 1 },
 });

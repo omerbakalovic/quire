@@ -83,6 +83,16 @@ export function groupsFor(tab: Tab): readonly Group[] {
   return TAB_GROUPS[tab];
 }
 
+/**
+ * How much of the window the preview takes on each page of Reading look. The
+ * Turns page is mostly the page itself, since turning it is how styles are tried.
+ */
+export const PREVIEW_SHARE = {
+  hub: { portrait: 0.28, landscape: 0.4 },
+  section: { portrait: 0.3, landscape: 0.4 },
+  turns: { portrait: 0.5, landscape: 0.55 },
+} as const;
+
 /** The least height the settings list keeps under the preview, and the least preview worth showing (dp). */
 export const MIN_SETTINGS_HEIGHT = 160;
 export const MIN_PREVIEW_HEIGHT = 120;
@@ -94,8 +104,8 @@ export const MIN_PREVIEW_HEIGHT = 120;
  * the preview toggle and the tabs (null before they are measured). 0 means
  * there is no room for a useful preview.
  */
-export function previewHeight(window: { width: number; height: number }, free: number | null): number {
-  const wanted = Math.round(window.height * (window.height > window.width ? 0.3 : 0.4));
+export function previewHeight(window: { width: number; height: number }, free: number | null, share: { portrait: number; landscape: number } = PREVIEW_SHARE.section): number {
+  const wanted = Math.round(window.height * (window.height > window.width ? share.portrait : share.landscape));
   if (free === null) return wanted;
   const room = Math.floor(free - MIN_SETTINGS_HEIGHT);
   const height = Math.min(wanted, room);

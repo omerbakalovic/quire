@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { changeSetting, parseCustomization } from "./customization.ts";
-import { defaultTarget, editorLayers, isSideways, isTab, MIN_PREVIEW_HEIGHT, MIN_SETTINGS_HEIGHT, originOf, previewHeight, TAB_GROUPS, TABS, targetsFor, validTarget } from "./look-editor.ts";
+import { defaultTarget, editorLayers, isSideways, isTab, MIN_PREVIEW_HEIGHT, MIN_SETTINGS_HEIGHT, originOf, PREVIEW_SHARE, previewHeight, TAB_GROUPS, TABS, targetsFor, validTarget } from "./look-editor.ts";
 import { SETTINGS } from "./registry.ts";
 
 const custom = parseCustomization({
@@ -59,4 +59,9 @@ test("a slider only takes a move that is clearly sideways", () => {
   assert.equal(isSideways(5, 0), false);
   assert.equal(isSideways(20, 40), false);
   assert.equal(isSideways(20, 15), false);
+});
+
+test("the Turns page gives the page most of the window, still leaving the list its room", () => {
+  assert.equal(previewHeight({ width: 412, height: 915 }, null, PREVIEW_SHARE.turns), 458);
+  assert.equal(previewHeight({ width: 412, height: 915 }, 500, PREVIEW_SHARE.turns), 500 - MIN_SETTINGS_HEIGHT);
 });

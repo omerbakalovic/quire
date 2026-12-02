@@ -94,7 +94,8 @@ function runAction(action, { view, reply, id, popup, physical }) {
  * then animates the picture away. The page asks first and turns on "turn-go",
  * or after a short wait if no answer comes, so a turn is never lost or slow.
  */
-const TURN_WAIT_MS = 150;
+// Long enough for the app to picture the page on demand when it has no picture ready (a quick second turn).
+const TURN_WAIT_MS = 350;
 let pendingTurn = null;
 
 function turnWithOverlay(view, reply, id, go, direction) {

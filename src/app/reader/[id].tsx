@@ -449,7 +449,13 @@ export default function BookScreen() {
     }, CAPTURE_AFTER_MS);
   }
 
-  /** The page asks to turn: put the picture up first, then let it turn underneath. A turn during an animation ends it. */
+  /**
+   * The page asks to turn: put the picture up first, then let it turn
+   * underneath. A turn during an animation ends it. Without a picture yet (a
+   * quick second turn, or the first after a note, Contents or Reading look
+   * closed), one is taken now rather than turning without the animation
+   * (Omer, 2026-12-02: turns often didn't animate).
+   */
   async function startTurn(direction: 1 | -1) {
     const overlay = overlayRef.current;
     const asked = performance.now();
@@ -457,6 +463,10 @@ export default function BookScreen() {
     // The page is about to move; its relocate asks for the next picture.
     if (captureTimer.current) clearTimeout(captureTimer.current);
     captureTimer.current = null;
+    if (overlay && !overlay.ready()) {
+      const ms = await overlay.capture();
+      note({ phase: "turn-capture", id, ms, onDemand: true });
+    }
     const shown = overlay ? await overlay.show(direction) : false;
     post({ type: "turn-go", id });
     if (shown) {
@@ -832,4 +842,5 @@ function secondsLeft(left: { chapter: number | null; book: number | null }) {
 }
 
 // Long enough for the page to settle after a turn, and for header and footer lines to update.
-const CAPTURE_AFTER_MS = 300;
+// The picture is also taken on demand when a turn finds none, so this only needs to be short enough to usually win.
+const CAPTURE_AFTER_MS = 150;

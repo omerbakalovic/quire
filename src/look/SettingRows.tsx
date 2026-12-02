@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { t } from "@/i18n";
 import { ThemedSwitch } from "@/ui/ThemedSwitch";
-import { saveSettingsIn } from "@/library/store";
+import { rememberColour, saveSettingsIn } from "@/library/store";
+import { PALETTE } from "@/domain/library-look";
 import { chromeFor, useChrome } from "@/reader/chrome";
 import { confirmRemoveFont, pickFont } from "@/reader/font-import";
 import { appThemeId, type Customization } from "@/settings/customization";
@@ -16,6 +18,7 @@ import { CONTROL_SLOTS, type SettingKey } from "@/settings/registry";
 import { shelfInk, shelfOf } from "@/settings/shelf";
 import { contrast, themeFor } from "@/settings/themes";
 
+import { ColorPicker } from "./ColorPicker";
 import { SettingSlider } from "./SettingSlider";
 
 type Props = {
@@ -25,13 +28,21 @@ type Props = {
   custom: Customization;
   bookId: string | null;
   onChange: (key: SettingKey, value: number | string | boolean | readonly string[] | null) => void;
+  /** True while a colour picker's handle is held, so the list stops scrolling. */
+  onActive?: (active: boolean) => void;
+};
+
+/** Colour rows shown only while the choice that uses them is made (C6b). */
+const COLOUR_NEEDS: Partial<Record<SettingKey, [SettingKey, string]>> = {
+  "library.pillSingle": ["library.pillColour", "single"],
+  "library.backgroundColour": ["library.background", "custom"],
 };
 
 /**
  * One tab of Reading Look: every setting of its groups that the target layer
  * may hold, generated from the registry, with where each value comes from.
  */
-export function SettingRows({ tab, layers, target, custom, bookId, onChange }: Props) {
+export function SettingRows({ tab, layers, target, custom, bookId, onChange, onActive }: Props) {
   const c = useChrome();
   const strings = t().customize;
   const look = t().look;
@@ -42,6 +53,7 @@ export function SettingRows({ tab, layers, target, custom, bookId, onChange }: P
   const resolved = resolve(layers);
   const profileName = custom.profiles.find((p) => p.id === custom.activeProfile)?.name ?? "";
   const presetNow = presetOf(resolved);
+  const [openColour, setOpenColour] = useState<SettingKey | null>(null);
 
   const originText = (origin: Origin): string | null => {
     if (origin.kind === "here") return look.origin.here;
@@ -114,6 +126,36 @@ export function SettingRows({ tab, layers, target, custom, bookId, onChange }: P
         <View key={row.key} style={styles.block}>
           <SettingSlider settingKey={row.key} label={title} value={row.value} format={(v) => formatNumber(row.key, v, numberWords)} onChange={(v) => onChange(row.key, v)} />
           {label(row, false)}
+        </View>
+      );
+    }
+    if (row.kind === "colour") {
+      const needs = COLOUR_NEEDS[row.key];
+      if (needs && resolved[needs[0]] !== needs[1]) return null;
+      const open = openColour === row.key;
+      return (
+        <View key={row.key} style={styles.block}>
+          <Pressable
+            onPress={() => setOpenColour(open ? null : row.key)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            accessibilityLabel={`${title}, ${row.value}`}
+            style={styles.row}
+          >
+            {label(row)}
+            <View style={[styles.swatch, { backgroundColor: row.value, borderColor: c.line }]} />
+          </Pressable>
+          {open ? (
+            <ColorPicker
+              value={row.value}
+              onChange={(hex) => onChange(row.key, hex.slice(0, 7))}
+              onPicked={(hex) => void rememberColour(hex.slice(0, 7))}
+              alpha={false}
+              swatches={[...custom.recentColours, ...PALETTE.map((p) => p.toLowerCase())].filter((v, i, all) => all.indexOf(v) === i)}
+              label={title}
+              onActive={onActive}
+            />
+          ) : null}
         </View>
       );
     }
@@ -208,11 +250,11 @@ export function SettingRows({ tab, layers, target, custom, bookId, onChange }: P
   );
 }
 
-/** Fixed pill text on the theme's pill colour that reads under 3:1. Cover colours vary per book, so only this case is known ahead. */
+/** Fixed pill text on the theme's or the one pill colour that reads under 3:1. Cover colours vary per book, so they can't be known ahead. */
 function faintPills(resolved: ReturnType<typeof resolve>, custom: Customization): boolean {
   const shelf = shelfOf(resolved);
-  if (!shelf.pills || shelf.ink === "auto" || shelf.colour !== "theme") return false;
-  const pill = chromeFor(themeFor(appThemeId(custom), custom.themes)).pillDefault;
+  if (!shelf.pills || shelf.ink === "auto" || shelf.colour === "cover") return false;
+  const pill = shelf.colour === "single" ? shelf.single : chromeFor(themeFor(appThemeId(custom), custom.themes)).pillDefault;
   const ratio = contrast(shelfInk(shelf, pill), pill.slice(0, 7));
   return ratio !== null && ratio < 3;
 }
@@ -231,5 +273,6 @@ const styles = StyleSheet.create({
   chip: { minHeight: 40, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, justifyContent: "center" },
   chipText: { fontSize: 14 },
   bold: { fontWeight: "600" },
+  swatch: { width: 36, height: 36, borderRadius: 18, borderWidth: 1 },
   help: { fontSize: 14, lineHeight: 20 },
 });

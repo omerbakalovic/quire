@@ -12,7 +12,8 @@ test("the default shelf is the one Quire drew before C6", () => {
   assert.equal(shelf.gap, 10);
   assert.equal(shelf.radius, 28);
   assert.deepEqual(shelf.cover, { width: 40, height: 60, side: "start" });
-  assert.deepEqual(shelf.title, { size: 17, weight: "600", lines: 2 });
+  assert.deepEqual(shelf.title, { size: 17, weight: "600", lines: 2, family: undefined });
+  assert.equal(shelf.background, null);
   assert.equal(shelf.detailSize, 13);
 });
 
@@ -33,4 +34,12 @@ test("text on pills: auto by contrast, or always light or dark", () => {
   assert.equal(shelfInk(shelfOf({ ...settings, "library.pillInk": "dark" } as Resolved), "#FFFFFF"), "#000000");
   const big = shelfOf({ ...settings, "library.coverSize": "large", "library.coverSide": "end", "library.titleWeight": "regular" } as Resolved);
   assert.deepEqual([big.cover, big.title.weight], [{ width: 56, height: 84, side: "end" }, "400"]);
+});
+
+test("one colour for every pill, a custom background and a title font (C6b)", () => {
+  const shelf = shelfOf({ ...defaults(), "library.pillColour": "single", "library.pillSingle": "#112233", "library.background": "custom", "library.backgroundColour": "#223344", "library.titleFont": "serif" } as Resolved);
+  assert.equal(shelfPillColour(shelf, undefined, "#336699", "#E4E4E7"), "#112233");
+  assert.equal(shelfPillColour(shelf, "#AA0000", "#336699", "#E4E4E7"), "#AA0000");
+  assert.equal(shelf.background, "#223344");
+  assert.equal(shelf.title.family, "serif");
 });

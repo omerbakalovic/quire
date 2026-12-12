@@ -111,6 +111,8 @@ export default function BookScreen() {
   const noteOpen = useRef(false);
   // The same, for drawing: the bookmark strip steps aside while a note is open, so the note's own buttons work.
   const [noteShown, setNoteShown] = useState(false);
+  // The note's Back to text chip sits where the Back pill does; the pill waits until the chip is gone (emulator run 47).
+  const [noteChip, setNoteChip] = useState(false);
   const canGoBack = useRef(false);
   const [fixedLayout, setFixedLayout] = useState(false);
   const tapZones = library.settings.tapZones;
@@ -312,6 +314,9 @@ export default function BookScreen() {
         setNoteShown(message.open);
         note({ phase: "note", id, open: message.open, href: message.href, error: message.error });
         if (message.open) setControls(false);
+        return;
+      case "note-chip":
+        setNoteChip(message.shown);
         return;
       case "refused":
         note({ phase: "refused", id, kind: message.kind });
@@ -783,7 +788,7 @@ export default function BookScreen() {
             onMarkHint={() => showToast(strings.markDoubleTap)}
           />
         ) : null}
-        {phase === "reading" && !tocOpen && !scrubbing && !noteShown ? (
+        {phase === "reading" && !tocOpen && !scrubbing && !noteShown && !noteChip ? (
           <BackPill
             depth={backStack.depth}
             label={backStack.label}

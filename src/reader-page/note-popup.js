@@ -150,10 +150,17 @@ export class NotePopup {
     this.#root = root;
     this.#backChip = el("button", { id: "quire-back", type: "button" }, `‹ ${STRINGS.backToText}`);
     this.#backChip.addEventListener("click", () => {
-      this.#backChip.classList.remove("show");
+      this.#showChip(false);
       this.#view.history.back();
     });
     document.body.append(this.#backChip);
+  }
+
+  /** Show or hide the Back to text chip, and tell the app, which keeps its own Back pill out of the chip's way. */
+  #showChip(shown) {
+    const was = this.#backChip.classList.contains("show");
+    this.#backChip.classList.toggle("show", shown);
+    if (was !== shown) this.#reply({ type: "note-chip", id: this.#id, shown });
   }
 
   get isOpen() {
@@ -347,7 +354,7 @@ export class NotePopup {
     const from = this.#view.lastLocation?.cfi ?? null;
     if (from) this.#view.history.pushState(from);
     await this.#view.goTo(href);
-    this.#backChip.classList.add("show");
+    this.#showChip(true);
   }
 
   async #copy() {
@@ -388,6 +395,6 @@ export class NotePopup {
 
   /** The reader turned a page: the Back to text control is only for the jump it came from. */
   hideBack() {
-    this.#backChip.classList.remove("show");
+    this.#showChip(false);
   }
 }

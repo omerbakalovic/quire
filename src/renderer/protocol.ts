@@ -51,6 +51,8 @@ export type ReaderToHost =
   | { type: "failed"; id: string; error: string }
   | { type: "external-link"; id: string; href: string }
   | { type: "note"; id: string; open: boolean; href: string | null; error: string | null }
+  /** The note sheet's Back to text chip came or went (the app's Back pill steps aside for it). */
+  | { type: "note-chip"; id: string; shown: boolean }
   | { type: "debug"; id: string; reqId: string; result: unknown };
 
 function optString(value: unknown): string | null {
@@ -140,6 +142,7 @@ export function parseReaderMessage(raw: string): ReaderToHost | null {
   if (message.type === "note") {
     return { type: "note", id, open: message.open === true, href: optString(message.href), error: optString(message.error) };
   }
+  if (message.type === "note-chip") return { type: "note-chip", id, shown: message.shown === true };
   if (message.type === "external-link") return { type: "external-link", id, href: optString(message.href) ?? "" };
   if (message.type === "debug") {
     const reqId = optString(message.reqId);

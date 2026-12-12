@@ -5,6 +5,7 @@ import { textOn, type LibraryLook } from "@/domain/library-look";
 import { t } from "@/i18n";
 import { useChrome } from "@/reader/chrome";
 import { shelfInk, shelfPillColour, type Shelf } from "@/settings/shelf";
+import { Ribbon } from "@/ui/Ribbon";
 
 type Props = {
   book: LibraryBook;
@@ -33,6 +34,7 @@ export function BookRow({ book, look, shelf, edition, onOpen, onLongPress }: Pro
   const progress = shelf.showProgress ? (percent === null ? strings.notStarted : strings.percentRead(percent)) : null;
   const parts = [shelf.showAuthor ? author : null, edition].filter((part): part is string => Boolean(part));
   const detailStyle = [styles.detail, inkStyle, { fontSize: shelf.detailSize }];
+  const titleStyle = { fontSize: shelf.title.size, fontWeight: shelf.title.weight, fontFamily: shelf.title.family };
   return (
     <Pressable
       style={({ pressed }) => [
@@ -53,7 +55,7 @@ export function BookRow({ book, look, shelf, edition, onOpen, onLongPress }: Pro
       onPress={onOpen}
       onLongPress={onLongPress}
       accessibilityRole="button"
-      accessibilityLabel={`${book.title}, ${author}`}
+      accessibilityLabel={book.readingMark ? `${book.title}, ${author}, ${strings.marked}` : `${book.title}, ${author}`}
       accessibilityHint={strings.longPressHint}
     >
       {shelf.pills && shelf.showCovers && book.coverUri ? (
@@ -64,9 +66,21 @@ export function BookRow({ book, look, shelf, edition, onOpen, onLongPress }: Pro
         />
       ) : null}
       <View style={styles.meta}>
-        <Text style={[styles.title, inkStyle, { fontSize: shelf.title.size, fontWeight: shelf.title.weight, fontFamily: shelf.title.family }]} numberOfLines={shelf.title.lines}>
-          {book.title}
-        </Text>
+        {book.readingMark ? (
+          // A small ribbon when the book has a reading bookmark (C7). Books without one draw as before.
+          <View style={styles.titleRow}>
+            <Text style={[styles.title, styles.shrink, inkStyle, titleStyle]} numberOfLines={shelf.title.lines}>
+              {book.title}
+            </Text>
+            <View style={[styles.ribbon, { marginTop: Math.round(shelf.title.size * 0.2) }]} accessible accessibilityLabel={strings.marked}>
+              <Ribbon color={inkStyle.color} size={Math.round(shelf.title.size * 0.8)} />
+            </View>
+          </View>
+        ) : (
+          <Text style={[styles.title, inkStyle, titleStyle]} numberOfLines={shelf.title.lines}>
+            {book.title}
+          </Text>
+        )}
         {parts.length > 0 || progress ? (
           <View style={styles.details}>
             {parts.map((part, index) => (
@@ -104,4 +118,6 @@ const styles = StyleSheet.create({
   details: { flexDirection: "row" },
   detail: { opacity: 0.7 },
   shrink: { flexShrink: 1 },
+  titleRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  ribbon: { opacity: 0.8 },
 });

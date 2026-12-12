@@ -1,4 +1,4 @@
-import { BARS, ZONES, type Resolved, type SettingKey } from "./registry.ts";
+import { BARS, BOOKMARK_CONTROLS, CONTROL_SLOTS, settingFor, ZONES, type Resolved, type SettingKey } from "./registry.ts";
 
 /**
  * The control bars' zones (docs/customization-roadmap.md, C5), kept free of
@@ -64,8 +64,9 @@ const JUSTIFY: Record<Zone, ZoneLayout["justify"]> = { start: "flex-start", cent
  * an earlier bar: a control is drawn once, in the first place it appears.
  */
 export function barRow(settings: Resolved, bar: Bar, placed: Set<string> = new Set()): ZoneLayout[] {
+  const hidden: readonly string[] = settings["bookmark.enabled"] ? [] : BOOKMARK_CONTROLS;
   const zones = ZONES.map((zone) => {
-    const items = (settings[zoneKey(bar, zone)] as readonly string[]).filter((item) => !placed.has(item));
+    const items = (settings[zoneKey(bar, zone)] as readonly string[]).filter((item) => !placed.has(item) && !hidden.includes(item));
     for (const item of items) placed.add(item);
     return { zone, items };
   });
@@ -81,6 +82,31 @@ export function barRow(settings: Resolved, bar: Bar, placed: Set<string> = new S
     const grow = growing ? grows : zone !== "center";
     return { zone, items, grow, justify: grows ? "flex-start" : JUSTIFY[zone] };
   });
+}
+
+/** Where turning the reading bookmark on puts its controls, in order of preference: the top bar's free end first. */
+const BOOKMARK_HOMES: readonly SettingKey[] = ["layout.top.end", "layout.top.center", "layout.bottom.end", "layout.quick.end"] as SettingKey[];
+
+/**
+ * The values to write when the reading bookmark is turned on or off (C7).
+ * On, Set and Go join the bars, unless one of them is already placed (the
+ * reader put it somewhere before); off, the bars keep them but draw nothing.
+ */
+export function bookmarkToggle(settings: Resolved, enabled: boolean): Partial<Record<SettingKey, unknown>> {
+  const out: Partial<Record<SettingKey, unknown>> = { "bookmark.enabled": enabled };
+  if (!enabled) return out;
+  const placed = CONTROL_SLOTS.some((key) => (settings[key] as readonly string[]).some((item) => (BOOKMARK_CONTROLS as readonly string[]).includes(item)));
+  if (placed) return out;
+  for (const key of BOOKMARK_HOMES) {
+    const items = settings[key] as readonly string[];
+    const setting = settingFor(key);
+    const max = setting && setting.type === "elements" ? setting.max : 0;
+    if (items.length + BOOKMARK_CONTROLS.length <= max) {
+      out[key] = [...items, ...BOOKMARK_CONTROLS];
+      return out;
+    }
+  }
+  return out;
 }
 
 /** All three bars, each control drawn once. */

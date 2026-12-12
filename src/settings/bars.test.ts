@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { barFrame, barRow, barRows, GROWERS, migrateBars, type ZoneLayout } from "./bars.ts";
+import { barFrame, barRow, barRows, bookmarkToggle, GROWERS, migrateBars, type ZoneLayout } from "./bars.ts";
 import { parseCustomization, resolvedFor } from "./customization.ts";
 import { cleanLayer, resolve } from "./layers.ts";
 import { defaults, type Resolved } from "./registry.ts";
@@ -100,4 +100,20 @@ test("bar style defaults frame the bars as before; floating and narrow bars stan
   const styled = { ...d, "bar.bottom.placement": "floating", "bar.bottom.width": 80, "bar.bottom.radius": 16 } as Resolved;
   const floating = barFrame(styled, "bottom", insets);
   assert.deepEqual([floating.edge, floating.paddingBottom, floating.left, floating.right, floating.marginHorizontal, floating.radius], [24, 8, "10%", "10%", 12, 16]);
+});
+
+test("the bookmark's controls draw only while it is on, and turning it on places them once (C7)", () => {
+  const base = defaults();
+  const withMark = { ...base, "layout.top.end": ["bookmarkSet", "bookmarkGo"] } as Resolved;
+  assert.deepEqual(barRow(withMark, "top").flatMap((z) => z.items), ["back", "title"], "off: placed but not drawn");
+  assert.deepEqual(barRow({ ...withMark, "bookmark.enabled": true } as Resolved, "top").flatMap((z) => z.items), ["back", "title", "bookmarkSet", "bookmarkGo"]);
+
+  assert.deepEqual(bookmarkToggle(base, true), { "bookmark.enabled": true, "layout.top.end": ["bookmarkSet", "bookmarkGo"] });
+  assert.deepEqual(bookmarkToggle(base, false), { "bookmark.enabled": false }, "off leaves the bars alone");
+  // Already placed somewhere by the reader: turning it on again doesn't add a second copy or move it.
+  const moved = { ...base, "layout.bottom.start": ["bookmarkGo"] } as Resolved;
+  assert.deepEqual(bookmarkToggle(moved, true), { "bookmark.enabled": true });
+  // A full top end goes to the next free place.
+  const full = { ...base, "layout.top.end": ["contents", "look", "flow", "percent", "prevChapter"] } as Resolved;
+  assert.deepEqual(bookmarkToggle(full, true), { "bookmark.enabled": true, "layout.top.center": ["bookmarkSet", "bookmarkGo"] });
 });

@@ -18,6 +18,8 @@ export type TurnOverlayHandle = {
   capture(): Promise<number | null>;
   /** Forget the picture: the page changed some other way. */
   invalidate(): void;
+  /** A picture of the current page is ready for the next turn. */
+  ready(): boolean;
   /** Show the picture at progress 0. Resolves true once it is on screen, false when there is no picture. */
   show(direction: 1 | -1): Promise<boolean>;
   /** Animate the picture away. */
@@ -44,7 +46,11 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
 export const TurnOverlay = forwardRef<TurnOverlayHandle, Props>(function TurnOverlay({ target, style, durationMs, width, height, onFrameTimes, onIdle }, ref) {
   const pack: TurnPack | null = packFor(style);
   const effect = useMemo(() => (pack ? Skia.RuntimeEffect.Make(shaderSource(pack)) : null), [pack]);
+  // The picture for the next turn. Once shown it moves to `onScreen`, so a new picture can be taken while one animates.
   const snapshot = useRef<SkImage | null>(null);
+  const onScreen = useRef<SkImage | null>(null);
+  // Bumped by every invalidate: a capture that started before the page moved must not be kept.
+  const generation = useRef(0);
   const [shown, setShown] = useState<SkImage | null>(null);
   const animating = useRef(false);
   const started = useRef(0);
@@ -70,9 +76,10 @@ export const TurnOverlay = forwardRef<TurnOverlayHandle, Props>(function TurnOve
     animating.current = false;
     meter.setActive(false);
     setShown(null);
-    // The picture was of the old page; the next one is taken once the new page settles.
-    snapshot.current?.dispose();
-    snapshot.current = null;
+    // The picture was of the old page. Freed a frame later, once the canvas no longer draws it.
+    const old = onScreen.current;
+    onScreen.current = null;
+    if (old) requestAnimationFrame(() => old.dispose());
   };
 
   const done = () => {
@@ -84,12 +91,19 @@ export const TurnOverlay = forwardRef<TurnOverlayHandle, Props>(function TurnOve
 
   useImperativeHandle(ref, () => ({
     async capture() {
-      if (!pack || animating.current || shown) return null;
+      // The overlay sits outside the pictured view, so the page can be pictured while an old picture animates on top.
+      if (!pack) return null;
       const at = performance.now();
+      const was = generation.current;
       try {
         // Skia's types predate React Native's element refs; the call takes the host view either way.
         const image = await makeImageFromView(target as unknown as RefObject<number | null>);
         if (!image) return null;
+        if (generation.current !== was) {
+          // The page moved while the picture was taken: it shows the page before.
+          image.dispose();
+          return null;
+        }
         snapshot.current?.dispose();
         snapshot.current = image;
         return Math.round(performance.now() - at);
@@ -99,13 +113,16 @@ export const TurnOverlay = forwardRef<TurnOverlayHandle, Props>(function TurnOve
       }
     },
     invalidate() {
-      if (animating.current) return;
+      generation.current += 1;
       snapshot.current?.dispose();
       snapshot.current = null;
     },
+    ready: () => snapshot.current !== null,
     async show(dir) {
       const image = snapshot.current;
       if (!pack || !effect || !image || animating.current) return false;
+      snapshot.current = null;
+      onScreen.current = image;
       animating.current = true;
       t.value = 0;
       frames.value = 0;

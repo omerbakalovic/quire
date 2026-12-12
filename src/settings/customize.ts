@@ -41,7 +41,7 @@ export type Row =
 
 export type Section = { group: Group; rows: Row[] };
 
-const GROUP_ORDER: Group[] = ["typography", "page", "theme", "light", "layout", "barStyle", "gestures", "turns", "behaviour", "library"];
+const GROUP_ORDER: Group[] = ["typography", "page", "theme", "light", "layout", "barStyle", "gestures", "turns", "behaviour", "bookmark", "library"];
 
 /**
  * The rows for editing one layer. `set` is true when that layer holds the

@@ -1,4 +1,5 @@
-import { createJumps, navEntries, pageOf, positionOf } from "./jumps.js";
+import { createJumps, navEntries, pageOf, positionOf, restoreTarget } from "./jumps.js";
+import { excerptOf } from "../domain/reading-mark.ts";
 import { NotePopup } from "./note-popup.js";
 import { linkFromEvent } from "./notes.js";
 import { applyLookTo, openBook } from "./open-book.js";
@@ -93,7 +94,8 @@ function runAction(action, { view, reply, id, popup, physical }) {
  * then animates the picture away. The page asks first and turns on "turn-go",
  * or after a short wait if no answer comes, so a turn is never lost or slow.
  */
-const TURN_WAIT_MS = 150;
+// Long enough for the app to picture the page on demand when it has no picture ready (a quick second turn).
+const TURN_WAIT_MS = 350;
 let pendingTurn = null;
 
 function turnWithOverlay(view, reply, id, go, direction) {
@@ -265,6 +267,8 @@ export async function openForReading(message, reply, askDecision) {
           ...pageOf(view.renderer),
           tocLabel: detail.tocItem?.label ?? null,
           tocHref: detail.tocItem?.href ?? null,
+          // The page's first words, for the reading bookmark (C7).
+          excerpt: pageExcerpt(detail.range),
           sectionCount: detail.section?.total ?? null,
           sinceTapMs,
           // After following a link, Android back returns here instead of leaving the book.
@@ -395,6 +399,15 @@ export async function returnTo(view, cfi, why) {
   }
 }
 
+/** Go to the page a CFI starts on, landing on its first character, as `returnTo` does. False when it does not resolve. */
+async function goToStart(view, cfi) {
+  const resolved = view.resolveNavigation(cfi);
+  if (!resolved) return false;
+  const { anchor } = resolved;
+  await view.renderer.goTo({ ...resolved, anchor: typeof anchor === "function" ? (doc) => firstCharacter(anchor(doc)) : anchor });
+  return true;
+}
+
 /** A one-character range at the first non-space character from a range's start, or the range itself. */
 export function firstCharacter(range) {
   if (!range || typeof range.cloneRange !== "function") return range;
@@ -493,14 +506,47 @@ export async function setLook(message) {
   });
 }
 
+/** The first words of the visible page, or null. Never throws. */
+export function pageExcerpt(range) {
+  try {
+    return excerptOf(range?.toString?.().slice(0, 400));
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Jumps from the host: a TOC entry ({ href }), the slider ({ fraction }), or a
- * chapter button ({ href }). Each one pushes the back stack.
+ * Jumps from the host: a TOC entry ({ href }), the slider ({ fraction }), a
+ * chapter button ({ href }), or the reading bookmark ({ mark }). Each one
+ * pushes the back stack.
  */
 export async function goTo(message) {
   if (!current || current.id !== message.id || !current.jumps) return false;
   const target = message.target ?? {};
   current.popup?.hideBack();
+  if (target.mark && typeof target.mark === "object") {
+    const view = current.view;
+    return current.jumps.jumpWith(async () => {
+      // The saved CFI if it still resolves to its section, else the section and offset, else the book fraction.
+      const { target: where, plan } = restoreTarget(view, target.mark);
+      if (!where) return false;
+      if (plan.kind === "cfi") {
+        try {
+          if (await goToStart(view, where)) return true;
+        } catch (error) {
+          // The section resolves but the place inside it doesn't (a damaged path or offset): foliate only finds
+          // that out while going there (Codex review of PR #23).
+          console.warn("bookmark CFI did not resolve inside its section", error);
+        }
+        const fallback = restoreTarget(view, { ...target.mark, cfi: null }).target;
+        if (!fallback) return false;
+        await view.renderer.goTo(view.resolveNavigation(fallback));
+        return true;
+      }
+      await view.renderer.goTo(view.resolveNavigation(where));
+      return true;
+    });
+  }
   if (typeof target.href === "string" && target.href.length > 0) return current.jumps.goToHref(target.href);
   if (typeof target.fraction === "number" && Number.isFinite(target.fraction)) return current.jumps.goToFraction(target.fraction);
   return false;

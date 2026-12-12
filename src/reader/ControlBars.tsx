@@ -7,6 +7,8 @@ import { t } from "@/i18n";
 import { barFrame, barRows, CONTROL_TEXT, type BarFrame, type ZoneLayout } from "@/settings/bars";
 import type { Resolved } from "@/settings/registry";
 
+import { Ribbon } from "@/ui/Ribbon";
+
 import { ProgressSlider } from "./ProgressSlider";
 import { useChrome, withAlpha, type Chrome } from "./chrome";
 
@@ -32,6 +34,12 @@ type Props = {
   onBottomHeight: (height: number) => void;
   /** The Bars editor's preview: outline each zone, so empty ones show where they are. */
   outlines?: boolean;
+  /** The book has a reading bookmark (C7); Go is dimmed without one. */
+  marked?: boolean;
+  onMarkSet?: () => void;
+  /** A long press on Set: the bookmark's menu (Remove). */
+  onMarkMenu?: () => void;
+  onMarkGo?: () => void;
 };
 
 type RowProps = Props & {
@@ -218,6 +226,36 @@ function Control({ item, ...props }: RowProps & { item: string }): ReactNode {
     }
     case "slider":
       return <ProgressSlider fraction={props.fraction} toc={props.toc} onCommit={props.onSeek} onScrub={props.onScrub} />;
+    case "bookmarkSet":
+      return (
+        <Pressable
+          onPress={props.onMarkSet}
+          onLongPress={props.onMarkMenu}
+          accessibilityRole="button"
+          accessibilityLabel={strings.markSet}
+          accessibilityHint={props.marked ? strings.markSetHint : undefined}
+          hitSlop={6}
+          style={[styles.control, styles.markControl, icons && styles.icon]}
+        >
+          <Ribbon color={c.ink} size={size.label} />
+          <Text style={label}>{icons ? "+" : strings.markSetShort}</Text>
+        </Pressable>
+      );
+    case "bookmarkGo":
+      return (
+        <Pressable
+          onPress={props.onMarkGo}
+          accessibilityRole="button"
+          accessibilityLabel={strings.markGo}
+          accessibilityState={{ disabled: !props.marked }}
+          hitSlop={6}
+          // Dimmed without a bookmark, but still pressable: it says how to set one.
+          style={[styles.control, styles.markControl, icons && styles.icon, !props.marked && styles.dim]}
+        >
+          <Ribbon color={c.ink} size={size.label} />
+          <Text style={label}>{icons ? "›" : strings.markGoShort}</Text>
+        </Pressable>
+      );
     case "percent":
       return (
         <Text style={[styles.percent, { color: c.muted, fontSize: size.small }, halo]}>{props.fraction === null ? "" : `${Math.round(props.fraction * 100)}%`}</Text>
@@ -247,6 +285,8 @@ const styles = StyleSheet.create({
   percent: { fontSize: 14, minWidth: 44, textAlign: "center" },
   segment: { flexDirection: "row", borderRadius: 8, borderWidth: 1, overflow: "hidden" },
   hidden: { opacity: 0, pointerEvents: "none" },
+  dim: { opacity: 0.4 },
+  markControl: { flexDirection: "row", alignItems: "center", gap: 5 },
   segmentItem: { paddingHorizontal: 14, paddingVertical: 10, minHeight: 44, justifyContent: "center" },
   segmentText: { fontSize: 14 },
   segmentTextOn: { fontWeight: "600" },

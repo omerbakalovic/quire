@@ -48,6 +48,10 @@ export function createJumps(view, reply, id) {
     goToFraction(fraction) {
       return jump(() => move({ fraction: Math.min(1, Math.max(0, fraction)) }));
     },
+    /** Any other move that should push the back stack (the reading bookmark). `go` resolves true when it moved. */
+    jumpWith(go) {
+      return jump(go);
+    },
     async back() {
       const entry = stack.pop();
       announce();

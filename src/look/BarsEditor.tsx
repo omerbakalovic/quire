@@ -208,13 +208,13 @@ export function BarsEditor({ settings, draft, onDraft, onNotice, onReveal, onAct
               <View ref={addBox} style={styles.addBox}>
                 <Text style={[styles.small, { color: c.muted }]}>{strings.addTitle(zones[adding.zone])}</Text>
                 <View style={styles.chips}>
-                  {available(current, region.id).map((element) =>
+                  {available(current, region.id, settings["bookmark.enabled"]).map((element) =>
                     chip(`pick-${element}`, nameOf(element, region.kind), false, () => {
                       apply(addElement(current, region.id, adding.zone, element));
                       openAdd(null);
                     }),
                   )}
-                  {available(current, region.id).length === 0 ? <Text style={[styles.small, { color: c.muted }]}>{strings.nothingToAdd}</Text> : null}
+                  {available(current, region.id, settings["bookmark.enabled"]).length === 0 ? <Text style={[styles.small, { color: c.muted }]}>{strings.nothingToAdd}</Text> : null}
                 </View>
               </View>
             ) : null}

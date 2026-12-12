@@ -67,8 +67,11 @@ test("accepts the reading messages and cleans their fields", () => {
       sectionCount: 38,
       sinceTapMs: null,
       canGoBack: false,
+      excerpt: null,
     },
   );
+  const marked = parseReaderMessage('{"type":"relocate","id":"b1","cfi":"epubcfi(/6/2)","excerpt":"Call me Ishmael."}');
+  assert.equal(marked?.type === "relocate" && marked.excerpt, "Call me Ishmael.");
   const linked = parseReaderMessage('{"type":"relocate","id":"b1","cfi":"epubcfi(/6/2)","canGoBack":true}');
   assert.equal(linked?.type === "relocate" && linked.canGoBack, true);
   const debug = parseReaderMessage('{"type":"debug","id":"b1","reqId":"debug-1","result":{"ok":true}}');
@@ -77,6 +80,7 @@ test("accepts the reading messages and cleans their fields", () => {
   assert.equal(parseReaderMessage('{"type":"relocate","id":"b1","cfi":""}'), null);
   assert.deepEqual(parseReaderMessage('{"type":"action","id":"b1","action":"bars"}'), { type: "action", id: "b1", action: "bars" });
   assert.deepEqual(parseReaderMessage('{"type":"action","id":"b1","action":"contents"}'), { type: "action", id: "b1", action: "contents" });
+  assert.deepEqual(parseReaderMessage('{"type":"action","id":"b1","action":"bookmarkGo"}'), { type: "action", id: "b1", action: "bookmarkGo" });
   // The page turns pages itself, and unknown actions are dropped.
   assert.equal(parseReaderMessage('{"type":"action","id":"b1","action":"nextPage"}'), null);
   assert.equal(parseReaderMessage('{"type":"action","id":"b1","action":"rm"}'), null);
@@ -115,6 +119,7 @@ test("accepts the reading messages and cleans their fields", () => {
       sectionCount: null,
       sinceTapMs: null,
       canGoBack: false,
+      excerpt: null,
     },
   );
   const restoredOpen = parseReaderMessage(JSON.stringify({ type: "opened", id: "b1", restored: true, restoredFrom: "section" }));

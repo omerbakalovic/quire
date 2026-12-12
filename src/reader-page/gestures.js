@@ -3,7 +3,21 @@
  * action each gesture runs; the page turns pages itself, so a turn costs no
  * round trip, and hands every other action to the host.
  */
-export const ACTIONS = ["none", "prevPage", "nextPage", "bars", "contents", "look", "prevChapter", "nextChapter", "flow", "back"];
+export const ACTIONS = [
+  "none",
+  "prevPage",
+  "nextPage",
+  "bars",
+  "contents",
+  "look",
+  "prevChapter",
+  "nextChapter",
+  "flow",
+  "back",
+  "bookmarkSet",
+  "bookmarkGo",
+  "bookmarkRemove",
+];
 export const PAGE_ACTIONS = ["prevPage", "nextPage"];
 
 export const DEFAULT_GESTURES = {

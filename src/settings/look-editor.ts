@@ -15,7 +15,8 @@ export const TAB_GROUPS: Record<Tab, readonly Group[]> = {
   page: ["page", "light"],
   colours: ["theme"],
   // The layout itself is the Bars editor (src/look/BarsEditor.tsx); the rows here are the bar style.
-  bars: ["layout", "barStyle"],
+  // The reading bookmark (C7) sits here because turning it on adds its controls to the bars.
+  bars: ["layout", "barStyle", "bookmark"],
   turns: ["turns"],
   gestures: ["gestures", "behaviour"],
   // The shelf (C6): its preview is sample pills, not the page.

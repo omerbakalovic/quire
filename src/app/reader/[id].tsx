@@ -783,7 +783,7 @@ export default function BookScreen() {
             onMarkHint={() => showToast(strings.markDoubleTap)}
           />
         ) : null}
-        {phase === "reading" && !tocOpen && !scrubbing ? (
+        {phase === "reading" && !tocOpen && !scrubbing && !noteShown ? (
           <BackPill
             depth={backStack.depth}
             label={backStack.label}

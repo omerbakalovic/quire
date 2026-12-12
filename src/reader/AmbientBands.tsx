@@ -60,19 +60,24 @@ export function AmbientBands({ settings, theme, insets, scrolled, info, mark = n
     const head = slotText(before, full, words);
     const tail = slotText(after, full, words);
     if (!ribbon) {
+      // Wrapped in a View: a Text alone can still take the touch on Android (emulator run 45), and only the ribbon may.
       return (
-        <Text key={side} pointerEvents="none" numberOfLines={1} style={[styles.text, styles[side], ink]}>
-          {head}
-        </Text>
+        <View key={side} pointerEvents="none" style={styles.text}>
+          <Text numberOfLines={1} style={[styles.text, styles[side], ink]}>
+            {head}
+          </Text>
+        </View>
       );
     }
     const chapter = settings["bookmark.ribbonChapter"] && mark?.chapter ? mark.chapter : null;
     return (
       <View key={side} pointerEvents="box-none" style={[styles.slot, styles[`${side}Slot`]]}>
         {head ? (
-          <Text pointerEvents="none" numberOfLines={1} style={[styles.part, ink]}>
-            {head}
-          </Text>
+          <View pointerEvents="none" style={styles.partBox}>
+            <Text numberOfLines={1} style={[styles.part, ink]}>
+              {head}
+            </Text>
+          </View>
         ) : null}
         <Pressable
           onPress={press}
@@ -82,7 +87,7 @@ export function AmbientBands({ settings, theme, insets, scrolled, info, mark = n
           hitSlop={12}
           style={[styles.ribbon, !mark && styles.dim]}
         >
-          <Ribbon color={theme.inkMuted} size={12} />
+          <Ribbon color={theme.inkMuted} size={14} />
           {chapter ? (
             <Text numberOfLines={1} style={[styles.part, ink]}>
               {chapter}
@@ -90,9 +95,11 @@ export function AmbientBands({ settings, theme, insets, scrolled, info, mark = n
           ) : null}
         </Pressable>
         {tail ? (
-          <Text pointerEvents="none" numberOfLines={1} style={[styles.part, ink]}>
-            {tail}
-          </Text>
+          <View pointerEvents="none" style={styles.partBox}>
+            <Text numberOfLines={1} style={[styles.part, ink]}>
+              {tail}
+            </Text>
+          </View>
         ) : null}
       </View>
     );
@@ -156,6 +163,7 @@ const styles = StyleSheet.create({
   centerSlot: { justifyContent: "center" },
   rightSlot: { justifyContent: "flex-end" },
   part: { fontSize: 12, letterSpacing: 0.2, flexShrink: 1 },
-  ribbon: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1, minHeight: 20 },
+  partBox: { flexShrink: 1 },
+  ribbon: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, flexShrink: 1, minHeight: 24, minWidth: 24 },
   dim: { opacity: 0.4 },
 });

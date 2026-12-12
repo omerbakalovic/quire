@@ -214,6 +214,34 @@ function attachTaps(view, doc, reply, id, popup) {
   });
 }
 
+/**
+ * Taps in the page's margins (the header and footer bands sit there) land
+ * outside the section's document, so its tap zones never saw them (emulator
+ * run 46). This listener on the outer page takes those taps through the same
+ * zones. Taps inside the section never reach it: an iframe's events stay in
+ * the iframe. The note sheet and its chip keep their own taps.
+ */
+let marginTapsAttached = false;
+function attachMarginTaps() {
+  if (marginTapsAttached) return;
+  marginTapsAttached = true;
+  document.addEventListener("click", (event) => {
+    if (!current?.view || event.defaultPrevented) return;
+    const target = event.target;
+    if (target?.closest?.("#quire-note, #quire-back, button, a, input, select, textarea")) return;
+    if (current.popup?.isOpen) return;
+    const zone = tapZone(event.clientX, window.innerWidth);
+    const gesture = tapGesture(zone);
+    runAction(settings.gestures[gesture], {
+      view: current.view,
+      reply: current.reply,
+      id: current.id,
+      popup: current.popup,
+      physical: zone !== "center" && settings.tapZones !== "screen",
+    });
+  });
+}
+
 function metaText(value) {
   if (!value) return null;
   if (typeof value === "string") return value;
@@ -287,6 +315,7 @@ export async function openForReading(message, reply, askDecision) {
     return;
   }
   current = { id, view: opened.view, popup, jumps, reply };
+  attachMarginTaps();
   const view = opened.view;
   view.renderer?.addEventListener?.("relocate", (event) => noteRelocate(view, event.detail?.reason));
   applyMargin(opened.view);

@@ -39,7 +39,17 @@ const COLOUR_NEEDS: Partial<Record<SettingKey, [SettingKey, string]>> = {
   "library.backgroundColour": ["library.background", "custom"],
 };
 /** The bookmark's own options show once it is on (C7), so the minimal look stays short. */
-const BOOKMARK_OPTIONS: readonly SettingKey[] = ["bookmark.confirmMove", "bookmark.openAt"];
+const BOOKMARK_OPTIONS: readonly SettingKey[] = [
+  "bookmark.confirmMove",
+  "bookmark.openAt",
+  "bookmark.goActivation.control",
+  "bookmark.goRegion",
+  "bookmark.goRegionSize",
+  "bookmark.goActivation.region",
+  "bookmark.ribbonChapter",
+];
+/** The strip's own options show once a strip is chosen (C7b). */
+const REGION_OPTIONS: readonly SettingKey[] = ["bookmark.goRegionSize", "bookmark.goActivation.region"];
 
 /**
  * One tab of Reading Look: every setting of its groups that the target layer
@@ -118,6 +128,7 @@ export function SettingRows({ tab, layers, target, custom, bookId, onChange, onA
   const draw = (row: Row) => {
     const title = strings.names[row.key] ?? row.key;
     if (BOOKMARK_OPTIONS.includes(row.key) && !resolved["bookmark.enabled"]) return null;
+    if (REGION_OPTIONS.includes(row.key) && resolved["bookmark.goRegion"] === "none") return null;
     if (row.kind === "boolean") {
       // Turning the bookmark on also puts its controls in the bars, in the same layer.
       const toggle =
@@ -248,6 +259,7 @@ export function SettingRows({ tab, layers, target, custom, bookId, onChange, onA
               </>
             ) : null}
             {section.group === "bookmark" ? <Text style={[styles.help, { color: c.muted }]}>{strings.markHelp}</Text> : null}
+            {section.group === "bookmark" && resolved["bookmark.enabled"] ? <Text style={[styles.help, { color: c.muted }]}>{strings.markRegionHelp}</Text> : null}
             {section.group === "barStyle" && (resolved["bar.top.background"] === "none" || resolved["bar.bottom.background"] === "none") ? (
               // Emulator run 35: with no background, a bar's text sits on the book's text.
               <Text style={[styles.help, { color: c.muted }]}>{strings.barNoneHelp}</Text>

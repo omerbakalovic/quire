@@ -106,6 +106,7 @@ export function formatNumber(key: SettingKey, value: number, words: NumberWords)
     case "library.pillPadding":
     case "library.pillGap":
     case "library.pillRadius":
+    case "bookmark.goRegionSize":
       return `${value} dp`;
     case "turn.duration":
       return `${value} ms`;

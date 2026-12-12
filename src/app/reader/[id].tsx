@@ -20,6 +20,7 @@ import { parseReaderMessage, type HostAction } from "@/renderer/protocol";
 import { allowReaderNavigation, READER_ORIGIN_WHITELIST } from "@/renderer/webview-allow";
 import { AmbientBands } from "@/reader/AmbientBands";
 import { BackPill } from "@/reader/BackPill";
+import { BookmarkRegion } from "@/reader/BookmarkRegion";
 import { confirmExternalLink } from "@/reader/external-link";
 import { ControlBars } from "@/reader/ControlBars";
 import { LightVeil } from "@/reader/LightVeil";
@@ -705,6 +706,24 @@ export default function BookScreen() {
               fraction,
               ...secondsLeft(timeLeft(speed, { page: pageInChapter.page, pages: pageInChapter.pages, fraction })),
             }}
+            mark={book?.readingMark ? { chapter: book.readingMark.chapter } : null}
+            onMarkGo={() => void goToMark()}
+            onMarkHint={() => showToast(strings.markDoubleTap)}
+          />
+        ) : null}
+        {phase === "reading" && reader.settings["bookmark.enabled"] ? (
+          // The dedicated Go strip (C7b): above the page, so taps in it never turn a page.
+          <BookmarkRegion
+            region={reader.settings["bookmark.goRegion"]}
+            size={reader.settings["bookmark.goRegionSize"]}
+            activation={reader.settings["bookmark.goActivation.region"]}
+            width={pageSize.width}
+            height={pageSize.height}
+            insets={insets}
+            marked={Boolean(book?.readingMark)}
+            ink={reader.theme.inkMuted}
+            onGo={() => void goToMark()}
+            onHint={() => showToast(strings.markDoubleTap)}
           />
         ) : null}
         </View>
@@ -758,6 +777,7 @@ export default function BookScreen() {
             onMarkSet={setMarkHere}
             onMarkGo={() => void goToMark()}
             onMarkMenu={markMenu}
+            onMarkHint={() => showToast(strings.markDoubleTap)}
           />
         ) : null}
         {phase === "reading" && !tocOpen && !scrubbing ? (

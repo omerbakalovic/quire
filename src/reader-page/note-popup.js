@@ -95,6 +95,8 @@ export class NotePopup {
   #label;
   #buttons = {};
   #backChip;
+  /** Where "Go to note" left from, for the Back to text chip. */
+  #returnTo = null;
   #stack = [];
   #list = [];
   #options = { aggressive: false };
@@ -151,7 +153,7 @@ export class NotePopup {
     this.#backChip = el("button", { id: "quire-back", type: "button" }, `‹ ${STRINGS.backToText}`);
     this.#backChip.addEventListener("click", () => {
       this.#backChip.classList.remove("show");
-      this.#view.history.back();
+      void this.#returnToText();
     });
     document.body.append(this.#backChip);
   }
@@ -334,8 +336,27 @@ export class NotePopup {
     const top = this.#stack[this.#stack.length - 1];
     if (!top || top.hidden) return;
     this.close();
-    await this.#view.goTo(top.where.href);
+    await this.#jumpFromText(top.where.href);
+  }
+
+  /**
+   * Go somewhere from the text, remembering the page left. foliate's history
+   * can't be trusted for the way back: Contents, the slider and other jumps
+   * move without it, so its back() returned to an older place (emulator run 44).
+   */
+  async #jumpFromText(href) {
+    const from = this.#view.lastLocation?.cfi ?? null;
+    await this.#view.goTo(href);
+    this.#returnTo = from;
     this.#backChip.classList.add("show");
+  }
+
+  async #returnToText() {
+    const cfi = this.#returnTo;
+    this.#returnTo = null;
+    const resolved = cfi ? this.#view.resolveNavigation?.(cfi) : null;
+    if (resolved) await this.#view.renderer.goTo(resolved);
+    else this.#view.history.back();
   }
 
   async #copy() {
@@ -371,10 +392,7 @@ export class NotePopup {
       return;
     }
     this.close();
-    if (where) {
-      await this.#view.goTo(where.href);
-      this.#backChip.classList.add("show");
-    }
+    if (where) await this.#jumpFromText(where.href);
   }
 
   /** The reader turned a page: the Back to text control is only for the jump it came from. */

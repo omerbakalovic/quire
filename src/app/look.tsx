@@ -183,7 +183,8 @@ export default function LookScreen() {
   const showNotice = (text: string, undo?: () => void) => {
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
     setNotice({ text, undo });
-    noticeTimer.current = setTimeout(() => setNotice(null), 5000);
+    // An offer to undo stays a little longer (run 44: a tap on it came too late).
+    noticeTimer.current = setTimeout(() => setNotice(null), undo ? 7000 : 4000);
   };
   useEffect(() => () => {
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
@@ -311,14 +312,26 @@ export default function LookScreen() {
     });
   };
 
+  // The main page comes back where it was left (emulator run 44), not at the top.
+  const mainScrollY = useRef(0);
+  const restoreMain = useRef(false);
   const openSection = (next: Tab) => {
+    mainScrollY.current = scrollY.current;
     scrollY.current = 0;
     setSection(next);
   };
   const toMain = () => {
     setDirect(false);
+    restoreMain.current = true;
     setSection(null);
   };
+  useEffect(() => {
+    if (section !== null || !restoreMain.current) return;
+    restoreMain.current = false;
+    const y = mainScrollY.current;
+    // After the main page has laid out its rows.
+    requestAnimationFrame(() => listRef.current?.scrollTo({ y, animated: false }));
+  }, [section]);
 
   const targetName = (option: Target) =>
     option === "profile" ? strings.target.profile(profile?.name ?? "") : option === "book" ? strings.target.book : strings.target.global;

@@ -167,7 +167,15 @@ export function PreviewPane({ settings, fonts, themes, showBars = false, turns }
   useEffect(() => {
     if (!turns || !ready || !id || turns.demo === demoSeen.current) return;
     demoSeen.current = turns.demo;
-    post({ type: "turn", id, dir: "next", animate: true });
+    // Picture the page first, a frame after a newly picked style's overlay mounts, so the demo
+    // starts from the page and not from a blank first frame (emulator run 44).
+    requestAnimationFrame(() => {
+      void (async () => {
+        const overlay = overlayRef.current;
+        if (overlay && !overlay.ready()) await overlay.capture();
+        post({ type: "turn", id, dir: "next", animate: true });
+      })();
+    });
   }, [turns, ready, id, post]);
 
   useEffect(

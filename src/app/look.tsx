@@ -140,6 +140,8 @@ export default function LookScreen() {
   const [history, setHistory] = useState<UndoHistory>(EMPTY_HISTORY);
   const seen = useRef<Customization | null>(null);
   const undoing = useRef(false);
+  // Set while a section reset is being saved, so its own change keeps the notice's Undo.
+  const resetPending = useRef(false);
   useEffect(() => {
     void loadLibrary().then(() => {
       // Changes count from the library as loaded, not from the empty one before it.
@@ -154,6 +156,9 @@ export default function LookScreen() {
       undoing.current = false;
       return;
     }
+    // A reset's notice offers Undo for that reset only: any later change takes the offer away.
+    if (resetPending.current) resetPending.current = false;
+    else setNotice((n) => (n?.undo ? { text: n.text } : n));
     if (before !== custom) setHistory((h) => recordChange(h, before, custom, Date.now()));
   }, [custom]);
 
@@ -278,14 +283,32 @@ export default function LookScreen() {
     showNotice(strings.undone);
   };
 
-  /** Reset a section: what the target layer sets for its groups is cleared. Undo brings it back. */
-  const resetSection = (which: Tab) => {
+  /**
+   * Reset a section: what the target layer sets for its groups is cleared.
+   * The notice's Undo brings back exactly the look from before this reset, and
+   * only until another change is made; a reset that changed nothing offers no Undo.
+   */
+  const resetSection = async (which: Tab) => {
     touched.current = true;
     const groups = [...TAB_GROUPS[which]];
-    if (target === "book" && bookId) void resetBookGroups(bookId, groups);
-    else if (target === "profile") void resetProfileGroups(groups);
-    else void resetGlobalGroups(groups);
-    showNotice(strings.resetDone(strings.tabs[which]), undo);
+    const before = getLibrary().custom;
+    resetPending.current = true;
+    if (target === "book" && bookId) await resetBookGroups(bookId, groups);
+    else if (target === "profile") await resetProfileGroups(groups);
+    else await resetGlobalGroups(groups);
+    if (!changedSince(getLibrary().custom, before)) {
+      resetPending.current = false;
+      showNotice(strings.resetNothing(strings.tabs[which]));
+      return;
+    }
+    showNotice(strings.resetDone(strings.tabs[which]), () => {
+      const h = historyRef.current;
+      const top = h.steps[h.steps.length - 1];
+      if (top === before) setHistory(h.steps.length > 0 ? { steps: h.steps.slice(0, -1), lastAt: 0 } : h);
+      undoing.current = true;
+      void revertCustomization(before);
+      showNotice(strings.undone);
+    });
   };
 
   const openSection = (next: Tab) => {
@@ -599,7 +622,7 @@ export default function LookScreen() {
               {editing ? null : (
                 <View style={styles.resetBox}>
                   <Pressable
-                    onPress={() => resetSection(tab)}
+                    onPress={() => void resetSection(tab)}
                     accessibilityRole="button"
                     accessibilityHint={strings.resetSectionHelp}
                     style={[styles.resetButton, { borderColor: chrome.line }]}

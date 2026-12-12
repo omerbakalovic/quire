@@ -325,6 +325,7 @@ export const en = {
     resetSection: (name: string) => `Reset ${name}`,
     resetSectionHelp: "Clears what is set here, so these settings follow the layer below again. Undo brings them back.",
     resetDone: (name: string) => `${name} reset`,
+    resetNothing: (name: string) => `${name} has nothing to reset here`,
     revertAll: "Undo all changes since opening",
     turnsHint: "Tap the sides of the page to turn it. Pick a style to see it.",
     turnStyles: "Style",

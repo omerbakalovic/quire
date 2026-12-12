@@ -109,6 +109,8 @@ export default function BookScreen() {
   const tocOpenRef = useRef(false);
   const backDepth = useRef(0);
   const noteOpen = useRef(false);
+  // The same, for drawing: the bookmark strip steps aside while a note is open, so the note's own buttons work.
+  const [noteShown, setNoteShown] = useState(false);
   const canGoBack = useRef(false);
   const [fixedLayout, setFixedLayout] = useState(false);
   const tapZones = library.settings.tapZones;
@@ -307,6 +309,7 @@ export default function BookScreen() {
         return;
       case "note":
         noteOpen.current = message.open;
+        setNoteShown(message.open);
         note({ phase: "note", id, open: message.open, href: message.href, error: message.error });
         if (message.open) setControls(false);
         return;
@@ -711,7 +714,7 @@ export default function BookScreen() {
             onMarkHint={() => showToast(strings.markDoubleTap)}
           />
         ) : null}
-        {phase === "reading" && reader.settings["bookmark.enabled"] ? (
+        {phase === "reading" && reader.settings["bookmark.enabled"] && !noteShown ? (
           // The dedicated Go strip (C7b): above the page, so taps in it never turn a page.
           <BookmarkRegion
             region={reader.settings["bookmark.goRegion"]}

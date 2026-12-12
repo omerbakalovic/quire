@@ -95,8 +95,6 @@ export class NotePopup {
   #label;
   #buttons = {};
   #backChip;
-  /** Where "Go to note" left from, for the Back to text chip. */
-  #returnTo = null;
   #stack = [];
   #list = [];
   #options = { aggressive: false };
@@ -153,7 +151,7 @@ export class NotePopup {
     this.#backChip = el("button", { id: "quire-back", type: "button" }, `‹ ${STRINGS.backToText}`);
     this.#backChip.addEventListener("click", () => {
       this.#backChip.classList.remove("show");
-      void this.#returnToText();
+      this.#view.history.back();
     });
     document.body.append(this.#backChip);
   }
@@ -340,23 +338,16 @@ export class NotePopup {
   }
 
   /**
-   * Go somewhere from the text, remembering the page left. foliate's history
-   * can't be trusted for the way back: Contents, the slider and other jumps
-   * move without it, so its back() returned to an older place (emulator run 44).
+   * Go somewhere from the text. The page left goes into foliate's history
+   * first: Contents, the slider and other jumps move without that history, so
+   * its entry before the note could be an older place, and Back to text (and
+   * the Android back after it) returned there (emulator run 44).
    */
   async #jumpFromText(href) {
     const from = this.#view.lastLocation?.cfi ?? null;
+    if (from) this.#view.history.pushState(from);
     await this.#view.goTo(href);
-    this.#returnTo = from;
     this.#backChip.classList.add("show");
-  }
-
-  async #returnToText() {
-    const cfi = this.#returnTo;
-    this.#returnTo = null;
-    const resolved = cfi ? this.#view.resolveNavigation?.(cfi) : null;
-    if (resolved) await this.#view.renderer.goTo(resolved);
-    else this.#view.history.back();
   }
 
   async #copy() {

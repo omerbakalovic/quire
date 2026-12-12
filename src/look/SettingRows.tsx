@@ -218,7 +218,8 @@ export function SettingRows({ tab, layers, target, custom, bookId, onChange, onA
       ) : null}
       {sections.map((section) => {
         // The theme itself is chosen in the theme list above (ThemeEditor) and the pinned row.
-        const rows = section.rows.filter((row) => !PINNED.includes(row.key));
+        // The Turns page picks its style on the sample page itself (src/app/look.tsx), so the list leaves it out.
+        const rows = section.rows.filter((row) => !PINNED.includes(row.key) && !(tab === "turns" && row.key === "turn.style"));
         // The Bars tab edits the layout in its own editor, as a draft.
         if (tab === "bars" && section.group === "layout") return null;
         if (rows.length === 0) return null;

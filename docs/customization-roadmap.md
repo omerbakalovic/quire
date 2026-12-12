@@ -315,6 +315,19 @@ Acceptance: set → browse via Contents, the slider, links and notes → bookmar
 
 As built (2026-11-28), C7 is split in two. **C7** has the bookmark itself: `LibraryBook.readingMark`, Set and Go as bar controls (turning the bookmark on puts them at the top bar's end, or the next free zone, in the layer being edited; off, the bars keep them but draw nothing), the three actions for gestures, the move question with its "Ask before moving it" setting and an Undo toast, Remove from a long press on Set and from the book's library sheet, Open at bookmark in the sheet, the `bookmark.openAt` default, and a ribbon on the library row. Opening at the bookmark opens where the book was left and jumps from there behind the opening cover, so the Back pill returns to the last-read page. **C7b** brings the dedicated Go region, double-tap activation and the `bookmarkRibbon` header and footer element.
 
+### C9. Reading look as pages, with undo (Omer's feedback, 2026-12-02)
+
+Omer: the settings list sat under the fixed top and the preview, about 4 cm on his phone; turns were "a bunch of selections"; he wanted a path at the top showing what is being edited, and undo and reset.
+
+Built:
+- Reading look opens on a **main page** with the quick things (profile, text size, theme), the preview and a list of sections.
+- **Each section opens as a page of its own.** Back returns to the main page; a section asked for by name (Settings' "Library look") leaves directly.
+- Every page starts with a **path** ("Reading look › Turns") and a line naming the profile, the theme (or the theme being edited) and where changes are saved, with a picker for that.
+- **Undo** steps back through every change since Reading look opened. Quick runs of changes, such as a slider drag, count as one step (src/settings/undo.ts).
+- **Reset** on each section page clears what the target layer sets for that section, and can be undone.
+- **Revert** becomes "Undo all changes since opening" on the main page.
+- On the **Turns page** the sample page takes half the screen and turns with the chosen style when its sides are tapped. The styles sit on a strip right under it, and picking one plays it on the page at once.
+
 ### C8. Preview current book (later, optional)
 
 A mode switch on the preview pane, shown only when Reading Look was opened from a book: "Sample" (default) or "This book". "This book" renders the open book's current page in the preview WebView using the same rules as section 4; the standard sample stays one tap away for predictable comparisons. Planned after C2 has measured memory and speed, and only if those leave room.
@@ -350,8 +363,9 @@ Every milestone also checks: existing positions, profiles, overrides, fonts and 
 | C5b Drag to reorder within regions | Merged (PR #19); emulator checked (run 38) | PR #19 | Cloud: unit tests (a drop reorders within a zone, crosses zones, never leaves its region, a full zone refuses), type check. Emulator run 38 (e002e89, injected long press and drag): reorder in a zone, into another zone, drop outside cancels, a swipe on a chip scrolls without dragging, long press alone and tap unchanged, landscape drag, Cancel leaves the bars pixel-identical |
 | C6 Library look | Merged (PR #21); emulator checked (runs 40, 41) | PR #21 | Cloud: unit tests (the four shelf options move from the look to global once, a file saved since keeps its own values, the default shelf matches the old one, pill colour and text rules), type check. Emulator run 40: the migrated shelf matches the old one (one pill 1 px shorter, sub-dp rounding), every setting changes the preview and the shelf alike, the page preview stays loaded across tabs, quick matrix only the 2 known failures. Run 41: progress stays visible beside long authors, tab labels fit at 360 dp with font scale 1.3, the hard-to-read pill text note. The dev-build navigation errors after a screen size or density change predate C6 (same on the base branch) |
 | C6b Library colours and fonts | Merged (PR #22) | PR #22 | Cloud: unit tests (the colour setting type, one colour for every pill, the library background and its ink, the title font families), type check. Codex review fixed (the book sheet scrolls with the picker open; the empty library's text reads on its own background). Its emulator check (run 42) was cut short; it is folded into C7's |
-| C7 Reading bookmark | In progress (split: C7b is the Go region, double tap and the ribbon element) | | |
+| C7 Reading bookmark | Merged (PR #23); emulator checked (run 44). C7b (Go region, double tap, ribbon element) next | PR #23 | Cloud: unit tests (the bookmark invariant), type check. Emulator run 44: Set, browse 3 pages, Go returns with the Back pill; quick turns and turns after Aa/Contents animate |
 | C8 Preview current book | Later, optional | | |
+| C9 Reading look as pages, undo, reset, Turns on the page | Emulator checked (run 44) | PR #24 | Cloud: unit tests (undo steps and grouping), type check. Emulator run 44: main page and section pages with path and context, Back, Undo of a toggle and text size, Reset and its Undo, Turns page taps and style demo; quick matrix 135 checks, only known failures (noteref turns; the note Back-to-text check, older than this work, fixed in C7b's PR) |
 
 Open before this plan starts: PR #11 (touch reset, unmerged, waiting on an emulator rerun) and PR #10 (matrix text size). Neither blocks C1.
 

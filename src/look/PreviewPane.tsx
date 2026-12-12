@@ -1,5 +1,5 @@
 import { Asset } from "expo-asset";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 
@@ -9,6 +9,7 @@ import { AmbientBands } from "@/reader/AmbientBands";
 import { ChromeProvider, chromeFor } from "@/reader/chrome";
 import { ControlBars } from "@/reader/ControlBars";
 import { LightVeil } from "@/reader/LightVeil";
+import { TurnOverlay, type TurnOverlayHandle } from "@/reader/TurnOverlay";
 import { lookFor, type Look } from "@/reader/look";
 import { previewOpenMessage } from "@/reader/open-message";
 import { appendNote, bookUrl, ensureLoopback, importBook, readerUrl, registerBook } from "@/renderer/book-url";
@@ -67,6 +68,11 @@ type Props = {
   themes: readonly UserTheme[];
   /** Draw the tap bars over the sample page too, with each zone outlined (the Bars tab). */
   showBars?: boolean;
+  /**
+   * Turn the sample's pages with the page-turn style, as in a book (the Turns
+   * page). `demo` counts up to play one turn without a tap, when a style is picked.
+   */
+  turns?: { style: string; durationMs: number; demo: number };
 };
 
 /**
@@ -76,7 +82,7 @@ type Props = {
  * and footer lines are the reader's own component. Side taps turn the sample's
  * pages; nothing else in it leaves the preview.
  */
-export function PreviewPane({ settings, fonts, themes, showBars = false }: Props) {
+export function PreviewPane({ settings, fonts, themes, showBars = false, turns }: Props) {
   const strings = t().look;
   const webRef = useRef<WebView<object>>(null);
   const [id, setId] = useState<string | null>(null);
@@ -92,6 +98,12 @@ export function PreviewPane({ settings, fonts, themes, showBars = false }: Props
   const look = useMemo(() => lookFor(settings, fonts, themes), [settings, fonts, themes]);
   const theme = useMemo(() => themeFor(settings["theme.id"], themes), [settings, themes]);
   const screen = useWindowDimensions();
+  // The page-turn overlay (as in the reader): a picture of the sample page, animated away on each turn.
+  const pageRef = useRef<ComponentRef<typeof View>>(null);
+  const overlayRef = useRef<TurnOverlayHandle>(null);
+  const captureTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const turnStyle = turns && turns.style !== "none" ? turns.style : null;
+  const demoSeen = useRef(turns?.demo ?? 0);
 
   const post = useCallback((message: object) => {
     webRef.current?.postMessage(JSON.stringify(message));
@@ -146,6 +158,53 @@ export function PreviewPane({ settings, fonts, themes, showBars = false }: Props
     else pending.current = setTimeout(() => send(look, relayout), wait);
   }, [ready, id, settings, look, post]);
 
+  // The page asks before each turn only while a style is on.
+  useEffect(() => {
+    if (ready && id) post({ type: "settings", id, turns: turnStyle !== null });
+  }, [ready, id, turnStyle, post]);
+
+  // A style just picked: show it on the sample page at once.
+  useEffect(() => {
+    if (!turns || !ready || !id || turns.demo === demoSeen.current) return;
+    demoSeen.current = turns.demo;
+    // Picture the page first, a frame after a newly picked style's overlay mounts, so the demo
+    // starts from the page and not from a blank first frame (emulator run 44).
+    requestAnimationFrame(() => {
+      void (async () => {
+        const overlay = overlayRef.current;
+        if (overlay && !overlay.ready()) await overlay.capture();
+        post({ type: "turn", id, dir: "next", animate: true });
+      })();
+    });
+  }, [turns, ready, id, post]);
+
+  useEffect(
+    () => () => {
+      if (captureTimer.current) clearTimeout(captureTimer.current);
+    },
+    [],
+  );
+
+  function scheduleCapture() {
+    overlayRef.current?.invalidate();
+    if (captureTimer.current) clearTimeout(captureTimer.current);
+    captureTimer.current = setTimeout(() => {
+      captureTimer.current = null;
+      void overlayRef.current?.capture();
+    }, 150);
+  }
+
+  async function startTurn(direction: 1 | -1) {
+    const overlay = overlayRef.current;
+    if (overlay?.busy()) overlay.finish();
+    if (captureTimer.current) clearTimeout(captureTimer.current);
+    captureTimer.current = null;
+    if (overlay && !overlay.ready()) await overlay.capture();
+    const shown = overlay ? await overlay.show(direction) : false;
+    post({ type: "turn-go", id });
+    if (shown) overlay?.play();
+  }
+
   function onMessage(event: WebViewMessageEvent) {
     const message = parseReaderMessage(event.nativeEvent.data);
     if (!message || !id) return;
@@ -164,6 +223,12 @@ export function PreviewPane({ settings, fonts, themes, showBars = false }: Props
       case "opened":
         note({ phase: "opened", ms: Date.now() - openedAt.current });
         setReady(true);
+        return;
+      case "relocate":
+        if (turnStyle) scheduleCapture();
+        return;
+      case "turning":
+        void startTurn(message.direction);
         return;
       case "refused":
       case "failed":
@@ -198,6 +263,7 @@ export function PreviewPane({ settings, fonts, themes, showBars = false }: Props
             },
           ]}
         >
+          <View ref={pageRef} style={StyleSheet.absoluteFill} collapsable={false}>
           {url && !failed ? (
             <WebView<object>
               ref={webRef}
@@ -232,6 +298,18 @@ export function PreviewPane({ settings, fonts, themes, showBars = false }: Props
                 secondsLeftChapter: 14 * 60,
                 secondsLeftBook: 3 * 3600 + 20 * 60,
               }}
+            />
+          ) : null}
+          </View>
+          {ready && turnStyle && turns ? (
+            <TurnOverlay
+              ref={overlayRef}
+              target={pageRef}
+              style={turnStyle}
+              durationMs={turns.durationMs}
+              width={screen.width}
+              height={size.height / PAGE_SCALE}
+              onIdle={scheduleCapture}
             />
           ) : null}
           {ready && showBars ? (

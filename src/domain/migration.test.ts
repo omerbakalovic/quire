@@ -17,7 +17,8 @@ test("a version 1 library keeps everything when read by this build", () => {
   const library = parseLibrary(raw);
   assert.equal(library.version, 2);
   assert.equal(library.flow, "scrolled");
-  assert.deepEqual(library.settings, v1.settings);
+  // Settings added since (the shelf view, L2) take their defaults.
+  assert.deepEqual(library.settings, { ...v1.settings, shelfView: "folders" });
   // The shelf options moved to the registry (C6); the book colours and file names stay in the look.
   const { style, showCovers, showAuthor, showProgress, ...bookData } = v1.look;
   assert.deepEqual(library.look, bookData);

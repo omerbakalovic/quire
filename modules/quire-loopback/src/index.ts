@@ -14,6 +14,8 @@ export type NativeImport =
       description: string | null;
       series: string | null;
       seriesIndex: string | null;
+      /** Absent from builds before library L2. */
+      subjects?: string[];
       encryptionXml: string | null;
       coverUri: string | null;
       warnings: string[];

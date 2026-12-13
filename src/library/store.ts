@@ -280,6 +280,20 @@ async function measureCover(id: string, coverUri: string | null): Promise<void> 
   if (color) await changeLook((look) => setCoverColor(look, id, color));
 }
 
+/** Subjects the page read on open (L2): kept when the book has none yet, as for books imported before L2. */
+export async function saveSubjects(id: string, subjects: string[]): Promise<void> {
+  const book = library.books.find((b) => b.id === id);
+  if (!book || subjects.length === 0 || book.subjects.length > 0) return;
+  await commit({ ...library, books: library.books.map((b) => (b.id === id ? { ...b, subjects: subjects.slice(0, 32) } : b)) });
+}
+
+/** Genres (L2): every change goes through the pure helpers in src/domain/genres.ts. */
+export async function changeGenres(change: (library: Library) => Library): Promise<void> {
+  await loadLibrary();
+  const next = change(library);
+  if (next !== library) await commit(next);
+}
+
 /** Library folders (docs/library-folders.md): the new folder's id, or why it was refused. */
 export async function addFolder(parentId: string | null, name: string): Promise<{ id: string } | { refused: FolderRefusal }> {
   const result = createFolder(library, parentId, name);

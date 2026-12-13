@@ -8,6 +8,7 @@ import { DEFAULT_LOOK, legacyShelfValues, parseLook, type LibraryLook } from "./
 import { cleanPosition } from "./position.ts";
 import { cleanMark, type ReadingMark } from "./reading-mark.ts";
 import { cleanFolderId, parseFolders, type Folder } from "./folders.ts";
+import { cleanGenreList } from "./genres.ts";
 
 export type Flow = "paginated" | "scrolled";
 
@@ -33,13 +34,21 @@ export type LibraryBook = {
   readingMark: ReadingMark | null;
   /** The folder the book is in, or null when unfiled (docs/library-folders.md). */
   folderId: string | null;
+  /** The EPUB's dc:subject entries as the book gives them (L2). Empty for books imported before L2 until they are opened. */
+  subjects: string[];
+  /** The reader's own genres; null means "use the cleaned subjects" (src/domain/genres.ts). */
+  genres: string[] | null;
 };
 
 /** "reading": tap zones follow the book's page direction. "screen": right is always forward. */
 export type TapZones = "reading" | "screen";
 
+/** How the shelf groups books: by folder (default), all books flat, or by genre (L2). */
+export type ShelfView = "folders" | "all" | "genres";
+
 export type Settings = {
   tapZones: TapZones;
+  shelfView: ShelfView;
 };
 
 export type Library = {
@@ -56,7 +65,7 @@ export type Library = {
   books: LibraryBook[];
 };
 
-export const DEFAULT_SETTINGS: Settings = { tapZones: "reading" };
+export const DEFAULT_SETTINGS: Settings = { tapZones: "reading", shelfView: "folders" };
 
 const BOOK_ID = /^[A-Za-z0-9_-]{1,80}$/;
 
@@ -102,6 +111,8 @@ function parseBook(value: unknown): LibraryBook | null {
     sectionFraction: position.sectionFraction,
     readingMark: cleanMark(raw.readingMark),
     folderId: typeof raw.folderId === "string" ? raw.folderId : null,
+    subjects: strings(raw.subjects).slice(0, 32),
+    genres: Array.isArray(raw.genres) ? cleanGenreList(strings(raw.genres)) : null,
   };
 }
 
@@ -148,13 +159,16 @@ function withLegacyShelf(custom: Customization, look: unknown): Customization {
 }
 
 function parseSettings(value: unknown): Settings {
-  const raw = (value && typeof value === "object" ? value : {}) as { tapZones?: unknown };
-  return { tapZones: raw.tapZones === "screen" ? "screen" : DEFAULT_SETTINGS.tapZones };
+  const raw = (value && typeof value === "object" ? value : {}) as { tapZones?: unknown; shelfView?: unknown };
+  return {
+    tapZones: raw.tapZones === "screen" ? "screen" : DEFAULT_SETTINGS.tapZones,
+    shelfView: raw.shelfView === "all" || raw.shelfView === "genres" ? raw.shelfView : DEFAULT_SETTINGS.shelfView,
+  };
 }
 
 export function updateSettings(library: Library, patch: Partial<Settings>): Library {
   const settings = parseSettings({ ...library.settings, ...patch });
-  if (settings.tapZones === library.settings.tapZones) return library;
+  if (settings.tapZones === library.settings.tapZones && settings.shelfView === library.settings.shelfView) return library;
   return { ...library, settings };
 }
 
@@ -170,6 +184,10 @@ export function titleFromFileName(name: string | null | undefined): string | nul
   return stem.length > 0 ? stem : null;
 }
 
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+}
+
 export type ImportFacts = {
   id: string;
   hash: string;
@@ -181,6 +199,8 @@ export type ImportFacts = {
   series: string | null;
   seriesIndex: string | null;
   coverUri: string | null;
+  /** dc:subject entries; absent from an app build older than L2. */
+  subjects?: string[];
 };
 
 /**
@@ -210,6 +230,9 @@ export function upsertBook(library: Library, facts: ImportFacts, fileName: strin
     readingMark: existing?.readingMark ?? null,
     // A new book goes into the folder it was imported from; a re-import stays where it is.
     folderId: existing ? existing.folderId : library.folders.some((f) => f.id === folderId) ? folderId : null,
+    // Subjects come from the file; the reader's own genres are kept.
+    subjects: facts.subjects ? facts.subjects.slice(0, 32) : (existing?.subjects ?? []),
+    genres: existing?.genres ?? null,
   };
   const books = existing
     ? library.books.map((book) => (book.id === facts.id ? next : book))

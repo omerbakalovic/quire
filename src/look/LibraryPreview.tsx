@@ -40,6 +40,8 @@ function sample(id: string, title: string, author: string, fraction: number | nu
     sectionFraction: null,
     readingMark: null,
     folderId: null,
+    subjects: [],
+    genres: null,
   };
 }
 

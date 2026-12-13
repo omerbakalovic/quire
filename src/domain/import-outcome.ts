@@ -33,6 +33,8 @@ export function decideImport(report: ImportReport): ImportOutcome {
     series: report.series,
     seriesIndex: report.seriesIndex,
     coverUri: report.coverUri,
+    // Only when the native build reports them, so an older build doesn't wipe subjects learned on open.
+    ...(Array.isArray(report.subjects) ? { subjects: report.subjects.filter((s): s is string => typeof s === "string") } : {}),
   };
   if (report.duplicate) return { kind: "duplicate", facts };
   return { kind: "added", facts, warnings: report.warnings };

@@ -61,7 +61,7 @@ export const en = {
     folderCount: (count: number) => (count === 1 ? "1 folder" : `${count} folders`),
     folderLabel: (name: string, detail: string) => `Folder ${name}, ${detail}`,
     folderHint: "Long-press to rename, move or delete",
-    emptyFolder: "Nothing here yet. Long-press a book and choose Move to folder.",
+    emptyFolder: "This folder is empty. To file a book here, long-press it on another shelf and choose Move to folder.",
     foldersHint: "Long-press a folder to rename, move or delete it.",
     deleteFolderTitle: (name: string) => `Delete “${name}”?`,
     deleteFolderEmpty: "The folder is empty.",

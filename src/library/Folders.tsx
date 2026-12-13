@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { childFolders, type Folder, type FolderRefusal } from "@/domain/folders";
@@ -113,20 +113,25 @@ export function NameDialog({
   const c = useChrome();
   const [name, setName] = useState(initial);
   const [refused, setRefused] = useState<FolderRefusal | null>(null);
+  // autoFocus inside a Modal focuses the box without the keyboard on Android (run 54, 3 of 3): focus once the Modal is shown.
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const focus = () => {
+    setTimeout(() => input.current?.focus(), 120);
+  };
   const submit = async () => {
     const why = await onSubmit(name);
     if (why) setRefused(why);
     else onClose();
   };
   return (
-    <Modal transparent animationType="fade" visible onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+    <Modal transparent animationType="fade" visible onRequestClose={onClose} onShow={focus} statusBarTranslucent navigationBarTranslucent>
       <Pressable style={[styles.shade, { backgroundColor: c.shade }]} onPress={onClose} accessibilityLabel={strings.cancel}>
         <Pressable style={[styles.card, { backgroundColor: c.sheet, borderColor: c.line }]} onPress={() => {}} accessibilityViewIsModal>
           <Text style={[styles.cardTitle, { color: c.sheetInk }]} accessibilityRole="header">
             {title}
           </Text>
           <TextInput
-            autoFocus
+            ref={input}
             value={name}
             onChangeText={(text) => {
               setName(text);

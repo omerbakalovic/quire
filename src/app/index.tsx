@@ -1,5 +1,6 @@
 import { getDocumentAsync } from "expo-document-picker";
 import { Redirect, Stack, useFocusEffect, useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, BackHandler, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -218,6 +219,7 @@ export default function LibraryScreen() {
   const [flat, setFlat] = useState(false);
   const [folderSheetFor, setFolderSheetFor] = useState<string | null>(null);
   const [naming, setNaming] = useState<{ kind: "new"; parentId: string | null } | { kind: "rename"; folder: Folder } | null>(null);
+  const insets = useSafeAreaInsets();
   const [moving, setMoving] = useState<{ kind: "book"; book: LibraryBook } | { kind: "folder"; folder: Folder } | null>(null);
   // Imports run one batch at a time, whether picked, shared in, or queued over adb.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -352,6 +354,8 @@ export default function LibraryScreen() {
   const shelf = shelfOf(settings);
   // Text straight on the library's own background takes black or white by contrast with it (C6b): the welcome, loading and footer lines alike.
   const screenInk = shelf.background ? textOn(shelf.background) : c.appInk;
+  // Folder links on a library background of its own take its ink, not the theme's accent (run 54: 1.97:1 on cream).
+  const linkInk = shelf.background ? screenInk : c.accent;
   const editions = editionLabels(books, look);
   const sheetBook = sheetFor ? (books.find((book) => book.id === sheetFor) ?? null) : null;
   const sheetFolder = folderOf(folders, folderSheetFor);
@@ -441,7 +445,7 @@ export default function LibraryScreen() {
                             accessibilityState={{ selected: last }}
                             hitSlop={8}
                           >
-                            <Text style={[styles.crumbText, { color: last ? screenInk : c.accent }, last && styles.crumbHere]} numberOfLines={1}>
+                            <Text style={[styles.crumbText, { color: last ? screenInk : linkInk }, !last && shelf.background ? styles.linkLine : null, last && styles.crumbHere]} numberOfLines={1}>
                               {folder ? folder.name : strings.topLevel}
                             </Text>
                           </Pressable>
@@ -453,7 +457,7 @@ export default function LibraryScreen() {
                   <Text style={[styles.crumbText, styles.crumbs, { color: screenInk }, styles.crumbHere]}>{strings.allBooks}</Text>
                 )}
                 <Pressable onPress={() => setFlat(!flat)} accessibilityRole="button" hitSlop={8}>
-                  <Text style={[styles.crumbText, { color: c.accent }]}>{flat ? strings.folders : strings.allBooks}</Text>
+                  <Text style={[styles.crumbText, { color: linkInk }, shelf.background ? styles.linkLine : null]}>{flat ? strings.folders : strings.allBooks}</Text>
                 </Pressable>
               </View>
             ) : undefined
@@ -482,11 +486,11 @@ export default function LibraryScreen() {
             )
           }
           ListFooterComponent={
-            <View style={styles.footerBox}>
+            <View style={[styles.footerBox, { paddingBottom: insets.bottom }]}>
               {/* With no folders yet the shelf stays as it was: the first folder is made from a book's sheet. */}
               {useFolders ? (
                 <Pressable onPress={() => setNaming({ kind: "new", parentId: here })} accessibilityRole="button" hitSlop={8}>
-                  <Text style={[styles.newFolder, { color: c.accent }]}>{`+ ${strings.newFolder}`}</Text>
+                  <Text style={[styles.newFolder, { color: linkInk }, shelf.background ? styles.linkLine : null]}>{`+ ${strings.newFolder}`}</Text>
                 </Pressable>
               ) : null}
               <Text style={[styles.footer, { color: screenInk }]}>{strings.removeHint}</Text>
@@ -597,6 +601,7 @@ const styles = StyleSheet.create({
   crumb: { flexDirection: "row", alignItems: "center", gap: 6, marginRight: 6 },
   crumbText: { fontSize: 15, fontWeight: "500" },
   crumbHere: { fontWeight: "700" },
+  linkLine: { textDecorationLine: "underline" },
   line: {
     paddingHorizontal: 20,
     paddingVertical: 14,

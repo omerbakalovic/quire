@@ -1,0 +1,15 @@
+diff --git a/node_modules/@shopify/react-native-skia/android/src/main/java/com/reactnative/skia/ViewScreenshotService.java b/node_modules/@shopify/react-native-skia/android/src/main/java/com/reactnative/skia/ViewScreenshotService.java
+index f82ceac..77a3609 100644
+--- a/node_modules/@shopify/react-native-skia/android/src/main/java/com/reactnative/skia/ViewScreenshotService.java
++++ b/node_modules/@shopify/react-native-skia/android/src/main/java/com/reactnative/skia/ViewScreenshotService.java
+@@ -98,7 +98,9 @@ public class ViewScreenshotService {
+             canvas.clipRect(clipLeft, clipTop, clipRight, clipBottom);
+         }
+ 
+-        if (view instanceof ViewGroup && !isSvgView(view)) {
++        // Quire: a WebView is a ViewGroup that draws its own content, so walking
++        // its children alone pictures a blank page. Draw it as a view instead.
++        if (view instanceof ViewGroup && !isSvgView(view) && !(view instanceof android.webkit.WebView)) {
+             ViewGroup group = (ViewGroup) view;
+             drawBackgroundIfPresent(canvas, view, combinedOpacity);
+             drawChildren(canvas, group, paint, combinedOpacity);

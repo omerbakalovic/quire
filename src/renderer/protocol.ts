@@ -22,6 +22,8 @@ export type ReaderToHost =
       restored: boolean;
       restoredFrom: "cfi" | "section" | "book" | "start" | null;
       fixedLayout: boolean;
+      /** The book's dc:subject entries, for genres (library L2). */
+      subjects: string[];
     }
   | {
       type: "relocate";
@@ -106,6 +108,9 @@ export function parseReaderMessage(raw: string): ReaderToHost | null {
         ? (message.restoredFrom as "cfi" | "section" | "book" | "start")
         : null,
       fixedLayout: message.fixedLayout === true,
+      subjects: Array.isArray(message.subjects)
+        ? message.subjects.filter((s): s is string => typeof s === "string" && s.length > 0).map((s) => s.slice(0, 200)).slice(0, 32)
+        : [],
     };
   }
   if (message.type === "relocate") {

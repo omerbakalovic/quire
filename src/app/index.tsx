@@ -5,10 +5,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, BackHandler, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { bookCount, booksIn, childFolders, folderOf, pathTo, subtree, type Folder } from "@/domain/folders";
-import { sortedBooks, type LibraryBook } from "@/domain/library";
+import { addGenre, groupByGenre, genresOf, removeGenre, renameGenre, resetGenres, type GenreGroup } from "@/domain/genres";
+import { sortedBooks, type LibraryBook, type ShelfView } from "@/domain/library";
 import { editionLabels, PALETTE, textOn, type LibraryLook } from "@/domain/library-look";
 import { BookRow } from "@/library/BookRow";
-import { FolderPicker, FolderRow, FolderSheet, mosaicCovers, NameDialog, pathLabel } from "@/library/Folders";
+import { ActionSheet, FolderPicker, GroupRow, mosaicCovers, NameDialog, pathLabel } from "@/library/Folders";
 import { ColorPicker } from "@/look/ColorPicker";
 import { resolvedFor } from "@/settings/customization";
 import { shelfOf } from "@/settings/shelf";
@@ -17,6 +18,7 @@ import { useChrome } from "@/reader/chrome";
 import { confirm } from "@/ui/confirm";
 import {
   addFolder,
+  changeGenres,
   importFiles,
   loadLibrary,
   measureMissingCovers,
@@ -24,6 +26,7 @@ import {
   moveFolderTo,
   removeFolder,
   renameFolderTo,
+  saveSettings,
   rememberColour,
   removeFromLibrary,
   saveBookColor,
@@ -66,10 +69,13 @@ function BookSheet({
   recent,
   openAt,
   folderPath,
+  genres,
+  ownGenres,
   onClose,
   onRemove,
   onOpen,
   onMove,
+  onAddGenre,
 }: {
   book: LibraryBook | null;
   look: LibraryLook;
@@ -83,6 +89,10 @@ function BookSheet({
   /** The book's folder as a path, or null when it is in none. */
   folderPath: string | null;
   onMove: (book: LibraryBook) => void;
+  /** Its genres (L2), and whether they are the reader's own list rather than the book's subjects. */
+  genres: string[];
+  ownGenres: boolean;
+  onAddGenre: (book: LibraryBook) => void;
 }) {
   const strings = t().library;
   const c = useChrome();
@@ -192,6 +202,29 @@ function BookSheet({
               {folderPath ? strings.inFolder(folderPath) : strings.notInFolder}
             </Text>
           </Pressable>
+          <Text style={[styles.sheetLabel, { color: c.sheetMuted }]}>{strings.genres}</Text>
+          <View style={styles.swatches}>
+            {genres.map((genre) => (
+              <Pressable
+                key={genre}
+                onPress={() => void changeGenres((l) => removeGenre(l, book.id, genre))}
+                accessibilityRole="button"
+                accessibilityLabel={strings.removeGenreLabel(genre)}
+                style={[styles.genreChip, { borderColor: c.line, backgroundColor: c.control }]}
+              >
+                <Text style={[styles.genreText, { color: c.controlInk }]}>{`${genre}  ✕`}</Text>
+              </Pressable>
+            ))}
+            <Pressable onPress={() => onAddGenre(book)} accessibilityRole="button" style={[styles.genreChip, { borderColor: c.accent }]}>
+              <Text style={[styles.genreText, { color: c.accent }]}>{`+ ${strings.addGenre}`}</Text>
+            </Pressable>
+          </View>
+          {!ownGenres && genres.length > 0 ? <Text style={[styles.sheetHint, { color: c.sheetMuted }]}>{strings.genresFromBook}</Text> : null}
+          {ownGenres && book.subjects.length > 0 ? (
+            <Pressable onPress={() => void changeGenres((l) => resetGenres(l, book.id))} accessibilityRole="button" style={styles.sheetRow}>
+              <Text style={[styles.sheetDone, { color: c.sheetInk }]}>{strings.genresReset}</Text>
+            </Pressable>
+          ) : null}
           <Pressable onPress={() => onRemove(book)} accessibilityRole="button" style={styles.sheetRow}>
             <Text style={[styles.removeText, { color: c.danger }]}>{strings.removeBook}</Text>
           </Pressable>
@@ -216,9 +249,17 @@ export default function LibraryScreen() {
   const [sheetFor, setSheetFor] = useState<string | null>(null);
   // Folders (L1): the folder on screen (null = top level), the flat "All books" view, and the open dialogs.
   const [openFolder, setOpenFolder] = useState<string | null>(null);
-  const [flat, setFlat] = useState(false);
   const [folderSheetFor, setFolderSheetFor] = useState<string | null>(null);
-  const [naming, setNaming] = useState<{ kind: "new"; parentId: string | null } | { kind: "rename"; folder: Folder } | null>(null);
+  // Genres (L2): the genre on screen, by its case-folded name ("" = No genre), and the genre long-press sheet.
+  const [openGenre, setOpenGenre] = useState<string | null>(null);
+  const [genreSheetFor, setGenreSheetFor] = useState<string | null>(null);
+  const [naming, setNaming] = useState<
+    | { kind: "new"; parentId: string | null }
+    | { kind: "rename"; folder: Folder }
+    | { kind: "genre-add"; bookId: string }
+    | { kind: "genre-rename"; genre: string }
+    | null
+  >(null);
   const insets = useSafeAreaInsets();
   const [moving, setMoving] = useState<{ kind: "book"; book: LibraryBook } | { kind: "folder"; folder: Folder } | null>(null);
   // Imports run one batch at a time, whether picked, shared in, or queued over adb.
@@ -299,20 +340,28 @@ export default function LibraryScreen() {
 
   // Folders (L1): a folder that was deleted or never existed shows the top level.
   const folders = library.folders;
-  const useFolders = folders.length > 0 && !flat;
+  // The shelf view is remembered (L2). "folders" with no folders is the plain shelf of before.
+  const view: ShelfView = library.settings.shelfView;
+  const setView = (next: ShelfView) => void saveSettings({ shelfView: next });
+  const useFolders = folders.length > 0 && view === "folders";
+  const useGenres = view === "genres";
   const here = useFolders && folderOf(folders, openFolder) ? openFolder : null;
+  const allBooks = sortedBooks(library);
+  const groups = useGenres ? groupByGenre(allBooks) : [];
+  const genreHere = useGenres ? (groups.find((g) => (g.genre?.toLocaleLowerCase() ?? "") === openGenre) ?? null) : null;
 
   // Back inside a folder goes up a level; at the top level it leaves as before.
   // Only while the shelf is in front: a book or Settings pushed over it keeps its own Back (Codex review of PR #28).
   useFocusEffect(
     useCallback(() => {
-      if (here === null) return;
+      if (here === null && genreHere === null) return;
       const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-        setOpenFolder(folderOf(folders, here)?.parentId ?? null);
+        if (genreHere) setOpenGenre(null);
+        else setOpenFolder(folderOf(folders, here)?.parentId ?? null);
         return true;
       });
       return () => subscription.remove();
-    }, [here, folders]),
+    }, [here, genreHere, folders]),
   );
 
   // A launch that names a device check goes to the harness, as M1a did.
@@ -348,7 +397,7 @@ export default function LibraryScreen() {
     });
   }
 
-  const books = sortedBooks(library);
+  const books = allBooks;
   const look = library.look;
   const settings = resolvedFor(library.custom, null);
   const shelf = shelfOf(settings);
@@ -359,13 +408,25 @@ export default function LibraryScreen() {
   const editions = editionLabels(books, look);
   const sheetBook = sheetFor ? (books.find((book) => book.id === sheetFor) ?? null) : null;
   const sheetFolder = folderOf(folders, folderSheetFor);
-  type Item = { kind: "folder"; folder: Folder } | { kind: "book"; book: LibraryBook };
-  const items: Item[] = useFolders
-    ? [
-        ...childFolders(folders, here).map((folder): Item => ({ kind: "folder", folder })),
-        ...booksIn(books, here).map((book): Item => ({ kind: "book", book })),
-      ]
-    : books.map((book): Item => ({ kind: "book", book }));
+  type Item = { kind: "folder"; folder: Folder } | { kind: "genre"; group: GenreGroup } | { kind: "book"; book: LibraryBook };
+  const items: Item[] = useGenres
+    ? genreHere
+      ? genreHere.books.map((book): Item => ({ kind: "book", book }))
+      : groups.map((group): Item => ({ kind: "genre", group }))
+    : useFolders
+      ? [
+          ...childFolders(folders, here).map((folder): Item => ({ kind: "folder", folder })),
+          ...booksIn(books, here).map((book): Item => ({ kind: "book", book })),
+        ]
+      : books.map((book): Item => ({ kind: "book", book }));
+  const hasGenres = books.some((book) => genresOf(book).length > 0);
+  const showBar = folders.length > 0 || view !== "folders";
+  // The other views the bar offers: Folders only when there are some, Genres only when a book has one or genres are on.
+  const otherViews = (["folders", "all", "genres"] as const).filter(
+    (v) => v !== view && (v !== "folders" || folders.length > 0) && (v !== "genres" || hasGenres),
+  );
+  const viewName = (v: ShelfView) => (v === "folders" ? strings.folders : v === "genres" ? strings.genres : strings.allBooks);
+  const sheetGenre = genreSheetFor !== null ? (groups.find((g) => g.genre?.toLocaleLowerCase() === genreSheetFor)?.genre ?? null) : null;
   const crumbs = pathTo(folders, here);
 
   function confirmDeleteFolder(folder: Folder) {
@@ -426,48 +487,65 @@ export default function LibraryScreen() {
       ) : (
         <FlatList
           data={items}
-          keyExtractor={(item) => (item.kind === "folder" ? `folder:${item.folder.id}` : item.book.id)}
+          keyExtractor={(item) =>
+            item.kind === "folder" ? `folder:${item.folder.id}` : item.kind === "genre" ? `genre:${item.group.genre?.toLocaleLowerCase() ?? ""}` : item.book.id
+          }
           contentContainerStyle={shelf.pills ? [styles.pillList, { gap: shelf.gap }] : null}
           ListHeaderComponent={
-            folders.length > 0 ? (
+            showBar ? (
               <View style={[styles.folderBar, shelf.pills ? null : styles.folderBarLines]}>
-                {useFolders ? (
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.crumbs} contentContainerStyle={styles.crumbsContent}>
-                    {[null, ...crumbs].map((folder, index) => {
-                      const last = index === crumbs.length;
-                      return (
-                        // The key changes with the state, so a crumb that turns into a link redraws with its underline (run 55).
-                        <View key={`${folder?.id ?? "top"}:${last ? "here" : "link"}`} style={styles.crumb}>
-                          {index > 0 ? <Text style={[styles.crumbText, { color: screenInk, opacity: 0.5 }]}>›</Text> : null}
-                          <Pressable
-                            onPress={() => setOpenFolder(folder?.id ?? null)}
-                            disabled={last}
-                            accessibilityRole="button"
-                            accessibilityState={{ selected: last }}
-                            hitSlop={8}
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.crumbs} contentContainerStyle={styles.crumbsContent}>
+                  {(useFolders
+                    ? [null, ...crumbs].map((folder) => ({ key: folder?.id ?? "top", name: folder ? folder.name : strings.topLevel, go: () => setOpenFolder(folder?.id ?? null) }))
+                    : useGenres
+                      ? [
+                          { key: "genres", name: strings.genres, go: () => setOpenGenre(null) },
+                          ...(genreHere ? [{ key: `g:${openGenre}`, name: genreHere.genre ?? strings.noGenre, go: () => {} }] : []),
+                        ]
+                      : [{ key: "all", name: strings.allBooks, go: () => {} }]
+                  ).map((crumb, index, all) => {
+                    const last = index === all.length - 1;
+                    return (
+                      // The key changes with the state, so a crumb that turns into a link redraws with its underline (run 55).
+                      <View key={`${crumb.key}:${last ? "here" : "link"}`} style={styles.crumb}>
+                        {index > 0 ? <Text style={[styles.crumbText, { color: screenInk, opacity: 0.5 }]}>›</Text> : null}
+                        <Pressable onPress={crumb.go} disabled={last} accessibilityRole="button" accessibilityState={{ selected: last }} hitSlop={8}>
+                          <Text
+                            style={[styles.crumbText, { color: last ? screenInk : linkInk }, !last && shelf.background ? styles.linkLine : null, last && styles.crumbHere]}
+                            numberOfLines={1}
                           >
-                            <Text style={[styles.crumbText, { color: last ? screenInk : linkInk }, !last && shelf.background ? styles.linkLine : null, last && styles.crumbHere]} numberOfLines={1}>
-                              {folder ? folder.name : strings.topLevel}
-                            </Text>
-                          </Pressable>
-                        </View>
-                      );
-                    })}
-                  </ScrollView>
-                ) : (
-                  <Text style={[styles.crumbText, styles.crumbs, { color: screenInk }, styles.crumbHere]}>{strings.allBooks}</Text>
-                )}
-                <Pressable onPress={() => setFlat(!flat)} accessibilityRole="button" hitSlop={8}>
-                  <Text style={[styles.crumbText, { color: linkInk }, shelf.background ? styles.linkLine : null]}>{flat ? strings.folders : strings.allBooks}</Text>
-                </Pressable>
+                            {crumb.name}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                </ScrollView>
+                {otherViews.map((v) => (
+                  <Pressable key={v} onPress={() => setView(v)} accessibilityRole="button" hitSlop={8}>
+                    <Text style={[styles.crumbText, { color: linkInk }, shelf.background ? styles.linkLine : null]}>{viewName(v)}</Text>
+                  </Pressable>
+                ))}
               </View>
             ) : undefined
           }
-          ListEmptyComponent={<Text style={[styles.hint, styles.emptyFolder, { color: screenInk }]}>{strings.emptyFolder}</Text>}
+          ListEmptyComponent={<Text style={[styles.hint, styles.emptyFolder, { color: screenInk }]}>{useGenres ? strings.noGenresYet : strings.emptyFolder}</Text>}
           renderItem={({ item }) =>
-            item.kind === "folder" ? (
-              <FolderRow
-                folder={item.folder}
+            item.kind === "genre" ? (
+              <GroupRow
+                kind="genre"
+                name={item.group.genre ?? strings.noGenre}
+                books={item.group.books.length}
+                folders={0}
+                covers={shelf.showCovers ? item.group.books.flatMap((b) => (b.coverUri ? [b.coverUri] : [])).slice(0, 4) : []}
+                shelf={shelf}
+                onOpen={() => setOpenGenre(item.group.genre?.toLocaleLowerCase() ?? "")}
+                onLongPress={() => (item.group.genre ? setGenreSheetFor(item.group.genre.toLocaleLowerCase()) : undefined)}
+              />
+            ) : item.kind === "folder" ? (
+              <GroupRow
+                kind="folder"
+                name={item.folder.name}
                 books={bookCount(library, item.folder.id)}
                 folders={childFolders(folders, item.folder.id).length}
                 covers={shelf.showCovers ? mosaicCovers(books, subtree(folders, item.folder.id)) : []}
@@ -496,6 +574,9 @@ export default function LibraryScreen() {
               ) : null}
               <Text style={[styles.footer, { color: screenInk }]}>{strings.removeHint}</Text>
               {useFolders ? <Text style={[styles.footer, styles.footerTight, { color: screenInk }]}>{strings.foldersHint}</Text> : null}
+              {useGenres && !genreHere ? (
+                <Text style={[styles.footer, styles.footerTight, { color: screenInk }]}>{hasGenres ? strings.genresHint : strings.noGenresYet}</Text>
+              ) : null}
             </View>
           }
         />
@@ -511,6 +592,9 @@ export default function LibraryScreen() {
           setSheetFor(null);
           setMoving({ kind: "book", book });
         }}
+        genres={sheetBook ? genresOf(sheetBook) : []}
+        ownGenres={sheetBook?.genres !== null && sheetBook?.genres !== undefined}
+        onAddGenre={(book) => setNaming({ kind: "genre-add", bookId: book.id })}
         onClose={() => setSheetFor(null)}
         onRemove={confirmRemove}
         onOpen={(book, at) => {
@@ -519,22 +603,62 @@ export default function LibraryScreen() {
         }}
       />
       {sheetFolder ? (
-        <FolderSheet
-          folder={sheetFolder}
-          path={pathLabel(pathTo(folders, sheetFolder.parentId))}
-          onRename={() => {
-            setFolderSheetFor(null);
-            setNaming({ kind: "rename", folder: sheetFolder });
-          }}
-          onMove={() => {
-            setFolderSheetFor(null);
-            setMoving({ kind: "folder", folder: sheetFolder });
-          }}
-          onDelete={() => confirmDeleteFolder(sheetFolder)}
+        <ActionSheet
+          title={sheetFolder.name}
+          hint={strings.inFolder(pathLabel(pathTo(folders, sheetFolder.parentId)))}
+          actions={[
+            {
+              label: strings.renameFolder,
+              onPress: () => {
+                setFolderSheetFor(null);
+                setNaming({ kind: "rename", folder: sheetFolder });
+              },
+            },
+            {
+              label: strings.moveFolder,
+              onPress: () => {
+                setFolderSheetFor(null);
+                setMoving({ kind: "folder", folder: sheetFolder });
+              },
+            },
+            { label: strings.deleteFolder, danger: true, onPress: () => confirmDeleteFolder(sheetFolder) },
+          ]}
           onClose={() => setFolderSheetFor(null)}
         />
       ) : null}
-      {naming ? (
+      {sheetGenre ? (
+        <ActionSheet
+          title={sheetGenre}
+          hint={null}
+          actions={[
+            {
+              label: strings.renameGenre,
+              onPress: () => {
+                setGenreSheetFor(null);
+                setNaming({ kind: "genre-rename", genre: sheetGenre });
+              },
+            },
+            {
+              label: strings.removeGenreEverywhere,
+              danger: true,
+              onPress: () => {
+                setGenreSheetFor(null);
+                const count = groups.find((g) => g.genre === sheetGenre)?.books.length ?? 0;
+                confirm({
+                  title: strings.removeGenreTitle(sheetGenre),
+                  body: strings.removeGenreBody(count),
+                  buttons: [
+                    { text: strings.cancel, style: "cancel" },
+                    { text: strings.deleteFolderConfirm, style: "destructive", onPress: () => void changeGenres((l) => renameGenre(l, sheetGenre, "")) },
+                  ],
+                });
+              },
+            },
+          ]}
+          onClose={() => setGenreSheetFor(null)}
+        />
+      ) : null}
+      {naming?.kind === "new" || naming?.kind === "rename" ? (
         <NameDialog
           title={
             naming.kind === "rename"
@@ -546,11 +670,31 @@ export default function LibraryScreen() {
           initial={naming.kind === "rename" ? naming.folder.name : ""}
           action={naming.kind === "rename" ? strings.rename : strings.create}
           onSubmit={async (name) => {
-            if (naming.kind === "rename") return renameFolderTo(naming.folder.id, name);
+            if (naming.kind === "rename") {
+              const why = await renameFolderTo(naming.folder.id, name);
+              return why ? strings.refused[why] : null;
+            }
             const made = await addFolder(naming.parentId, name);
-            // Leaving "All books" shows the new folder where it was made.
-            if (!("refused" in made)) setFlat(false);
-            return "refused" in made ? made.refused : null;
+            return "refused" in made ? strings.refused[made.refused] : null;
+          }}
+          onClose={() => setNaming(null)}
+        />
+      ) : null}
+      {naming?.kind === "genre-add" || naming?.kind === "genre-rename" ? (
+        <NameDialog
+          title={naming.kind === "genre-add" ? strings.addGenre : strings.renameGenreTitle(naming.genre)}
+          initial={naming.kind === "genre-rename" ? naming.genre : ""}
+          action={naming.kind === "genre-add" ? strings.addGenre : strings.rename}
+          label={strings.genreName}
+          onSubmit={async (name) => {
+            if (!name.trim()) return strings.genreNeedsName;
+            if (naming.kind === "genre-add") await changeGenres((l) => addGenre(l, naming.bookId, name));
+            else {
+              await changeGenres((l) => renameGenre(l, naming.genre, name));
+              // The open genre follows its new name.
+              if (openGenre === naming.genre.toLocaleLowerCase()) setOpenGenre(name.trim().toLocaleLowerCase());
+            }
+            return null;
           }}
           onClose={() => setNaming(null)}
         />
@@ -602,6 +746,8 @@ const styles = StyleSheet.create({
   crumb: { flexDirection: "row", alignItems: "center", gap: 6, marginRight: 6 },
   crumbText: { fontSize: 15, fontWeight: "500" },
   crumbHere: { fontWeight: "700" },
+  genreChip: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8, minHeight: 36, justifyContent: "center" },
+  genreText: { fontSize: 14 },
   linkLine: { textDecorationLine: "underline" },
   line: {
     paddingHorizontal: 20,

@@ -333,6 +333,7 @@ class QuireLoopbackModule : Module() {
       "description" to facts.description,
       "series" to facts.series,
       "seriesIndex" to facts.seriesIndex,
+      "subjects" to facts.subjects,
       "encryptionXml" to facts.encryptionXml,
       "coverUri" to coverPath,
       "warnings" to facts.warnings,

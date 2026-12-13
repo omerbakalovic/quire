@@ -71,6 +71,9 @@ class EpubInspectorTest {
           <dc:creator>A. Author</dc:creator>
           <dc:creator>B. Author</dc:creator>
           <dc:language>de</dc:language>
+          <dc:subject>Whaling -- Fiction</dc:subject>
+          <dc:subject>Sea stories</dc:subject>
+          <dc:subject>Sea stories</dc:subject>
           <meta property="belongs-to-collection" id="c1">Saga</meta>
           <meta refines="#c1" property="group-position">2</meta>
         </metadata>
@@ -87,6 +90,7 @@ class EpubInspectorTest {
     assertEquals("The Title", facts.title)
     assertEquals(listOf("A. Author", "B. Author"), facts.authors)
     assertEquals("de", facts.language)
+    assertEquals(listOf("Whaling -- Fiction", "Sea stories"), facts.subjects)
     assertEquals("Saga", facts.series)
     assertEquals("2", facts.seriesIndex)
     assertEquals("PNGBYTES", String(facts.cover!!.bytes))

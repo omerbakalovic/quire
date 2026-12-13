@@ -16,7 +16,7 @@ export function openMessage(args: {
   /** A saved place or the last relocate report; passed to the page as it is. */
   position: { cfi?: string | null } | null;
   look: Look;
-  settings: Settings & { gestures?: GestureMap; turns?: boolean };
+  settings: Pick<Settings, "tapZones"> & { gestures?: GestureMap; turns?: boolean };
   insets: Insets;
 }) {
   return {

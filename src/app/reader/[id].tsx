@@ -13,7 +13,7 @@ import { markPlace, markPosition, sameMarkPlace, type ReadingMark } from "@/doma
 import { adjacentChapter, currentEntry, type NavEntry } from "@/domain/navigation";
 import { EMPTY_SPEED, recordTurn, speedOf, timeLeft, type Speed, type SpeedState } from "@/domain/reading-speed";
 import { t } from "@/i18n";
-import { flushLibrary, getLibrary, loadLibrary, saveFlow, saveOpened, savePosition, saveReadingMark, useLibrary } from "@/library/store";
+import { flushLibrary, getLibrary, loadLibrary, saveFlow, saveOpened, savePosition, saveReadingMark, saveSubjects, useLibrary } from "@/library/store";
 import { appendNote, bookUrl, ensureLoopback, isServing, readerUrl, registerBook } from "@/renderer/book-url";
 import { decideOpen } from "@/renderer/open-decision";
 import { parseReaderMessage, type HostAction } from "@/renderer/protocol";
@@ -245,6 +245,7 @@ export default function BookScreen() {
         });
         setToc(message.toc);
         setFixedLayout(message.fixedLayout);
+        void saveSubjects(id, message.subjects);
         // Every open starts an empty jump stack in the page. Match it here too, so a pill
         // from an earlier visit can never outlive the open (phone run 7b, noteref).
         backDepth.current = 0;

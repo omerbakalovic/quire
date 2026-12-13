@@ -19,6 +19,7 @@ data class EpubFacts(
   val description: String?,
   val series: String?,
   val seriesIndex: String?,
+  val subjects: List<String>,
   val opfPath: String?,
   val encryptionXml: String?,
   val cover: EpubCover?,
@@ -59,7 +60,7 @@ object EpubInspector {
       else if (opf == null) warnings += "package document did not parse"
 
       if (opf == null) {
-        return EpubFacts(null, emptyList(), null, null, null, null, null, opfPath, encryptionXml, null, warnings)
+        return EpubFacts(null, emptyList(), null, null, null, null, null, emptyList(), opfPath, encryptionXml, null, warnings)
       }
       val metadata = firstByLocalName(opf.documentElement, "metadata")
       val title = metadata?.let { textOf(firstByLocalName(it, "title")) }
@@ -68,6 +69,8 @@ object EpubInspector {
       val publisher = metadata?.let { textOf(firstByLocalName(it, "publisher")) }
       val description = metadata?.let { textOf(firstByLocalName(it, "description")) }
       val (series, seriesIndex) = metadata?.let { seriesOf(it) } ?: (null to null)
+      // Genres (library L2): the subjects as written; the app cleans them.
+      val subjects = metadata?.let { allByLocalName(it, "subject").mapNotNull { node -> textOf(node)?.take(200) } } ?: emptyList()
       val cover = try {
         coverOf(archive, opf, opfPath)
       } catch (error: IOException) {
@@ -82,6 +85,7 @@ object EpubInspector {
         description = description?.take(8000),
         series = series,
         seriesIndex = seriesIndex,
+        subjects = subjects.distinct().take(32),
         opfPath = opfPath,
         encryptionXml = encryptionXml,
         cover = cover,

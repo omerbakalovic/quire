@@ -86,7 +86,7 @@ test("accepts the reading messages and cleans their fields", () => {
   assert.equal(parseReaderMessage('{"type":"action","id":"b1","action":"rm"}'), null);
   assert.equal(parseReaderMessage('{"type":"tap","id":"b1","zone":"center"}'), null);
   const opened = parseReaderMessage(
-    JSON.stringify({ type: "opened", id: "b1", title: 7, sections: 4, toc: [{ label: "One", depth: 99 }, null] }),
+    JSON.stringify({ type: "opened", id: "b1", title: 7, sections: 4, toc: [{ label: "One", depth: 99 }, null], subjects: ["Sea stories", 3, ""] }),
   );
   assert.deepEqual(opened, {
     type: "opened",
@@ -99,6 +99,7 @@ test("accepts the reading messages and cleans their fields", () => {
     restored: false,
     restoredFrom: null,
     fixedLayout: false,
+    subjects: ["Sea stories"],
   });
   assert.deepEqual(
     parseReaderMessage(

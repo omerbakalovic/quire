@@ -325,6 +325,8 @@ export async function openForReading(message, reply, askDecision) {
     id,
     title: metaText(book?.metadata?.title),
     authors: metaText(book?.metadata?.author),
+    // Genres (library L2) for books imported before the importer read them.
+    subjects: [book?.metadata?.subject ?? []].flat().map(metaText).filter(Boolean),
     sections: book?.sections?.length ?? 0,
     toc: navEntries(opened.view),
     openMs: opened.report.openMs ?? null,

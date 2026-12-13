@@ -14,7 +14,9 @@ import { shelfInk, type Shelf } from "@/settings/shelf";
  */
 
 type RowProps = {
-  folder: Folder;
+  /** A folder (with the folder glyph) or a genre. */
+  kind: "folder" | "genre";
+  name: string;
   /** Books inside, subfolders' included. */
   books: number;
   folders: number;
@@ -26,7 +28,7 @@ type RowProps = {
 };
 
 /** A folder on the shelf, drawn like a book row (a line or a pill) so the shelf stays one look. */
-export function FolderRow({ folder, books, folders, covers, shelf, onOpen, onLongPress }: RowProps) {
+export function GroupRow({ kind, name, books, folders, covers, shelf, onOpen, onLongPress }: RowProps) {
   const strings = t().library;
   const c = useChrome();
   // A folder pill takes the theme's pill colour: folders have no cover to take a colour from.
@@ -55,8 +57,8 @@ export function FolderRow({ folder, books, folders, covers, shelf, onOpen, onLon
       onPress={onOpen}
       onLongPress={onLongPress}
       accessibilityRole="button"
-      accessibilityLabel={strings.folderLabel(folder.name, detail)}
-      accessibilityHint={strings.folderHint}
+      accessibilityLabel={kind === "folder" ? strings.folderLabel(name, detail) : strings.genreLabel(name, detail)}
+      accessibilityHint={kind === "folder" ? strings.folderHint : strings.genreHint}
     >
       {mosaic && tile ? (
         <View style={[styles.mosaic, { width: shelf.cover.width, height: shelf.cover.height, backgroundColor: c.divider }]}>
@@ -71,15 +73,17 @@ export function FolderRow({ folder, books, folders, covers, shelf, onOpen, onLon
       ) : null}
       <View style={styles.meta}>
         <View style={styles.titleRow}>
-          {/* A drawn folder tab, so a folder reads as one without an icon font. */}
-          <View style={[styles.glyph, { borderColor: ink }]}>
-            <View style={[styles.glyphTab, { backgroundColor: ink }]} />
-          </View>
+          {/* A drawn folder tab, so a folder reads as one without an icon font. A genre has none. */}
+          {kind === "folder" ? (
+            <View style={[styles.glyph, { borderColor: ink }]}>
+              <View style={[styles.glyphTab, { backgroundColor: ink }]} />
+            </View>
+          ) : null}
           <Text
             style={[styles.title, { color: ink, fontSize: shelf.title.size, fontWeight: shelf.title.weight, fontFamily: shelf.title.family }]}
             numberOfLines={shelf.title.lines}
           >
-            {folder.name}
+            {name}
           </Text>
         </View>
         <Text style={[styles.detail, { color: ink, fontSize: shelf.detailSize }]} numberOfLines={1}>
@@ -95,24 +99,27 @@ export function pathLabel(path: readonly Folder[]): string {
   return [t().library.topLevel, ...path.map((f) => f.name)].join("  ›  ");
 }
 
-/** Asks for a folder name; `onSubmit` answers why a name was refused, or null when it was taken. */
+/** Asks for a name; `onSubmit` answers why a name was refused, as text to show, or null when it was taken. */
 export function NameDialog({
   title,
   initial,
   action,
+  label,
   onSubmit,
   onClose,
 }: {
   title: string;
   initial: string;
   action: string;
-  onSubmit: (name: string) => Promise<FolderRefusal | null>;
+  /** The box's placeholder and spoken label; a folder name by default. */
+  label?: string;
+  onSubmit: (name: string) => Promise<string | null>;
   onClose: () => void;
 }) {
   const strings = t().library;
   const c = useChrome();
   const [name, setName] = useState(initial);
-  const [refused, setRefused] = useState<FolderRefusal | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
   // autoFocus inside a Modal focuses the box without the keyboard on Android (run 54, 3 of 3): focus once the Modal is shown.
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const focus = () => {
@@ -137,16 +144,16 @@ export function NameDialog({
               setName(text);
               setRefused(null);
             }}
-            placeholder={strings.folderName}
+            placeholder={label ?? strings.folderName}
             placeholderTextColor={c.sheetMuted}
-            accessibilityLabel={strings.folderName}
+            accessibilityLabel={label ?? strings.folderName}
             maxLength={80}
             selectTextOnFocus
             onSubmitEditing={() => void submit()}
             returnKeyType="done"
             style={[styles.input, { color: c.sheetInk, borderColor: refused ? c.danger : c.line }]}
           />
-          {refused ? <Text style={[styles.refused, { color: c.danger }]}>{strings.refused[refused]}</Text> : null}
+          {refused ? <Text style={[styles.refused, { color: c.danger }]}>{refused}</Text> : null}
           <View style={styles.buttons}>
             <Pressable onPress={onClose} accessibilityRole="button" hitSlop={6} style={styles.button}>
               <Text style={[styles.buttonText, { color: c.sheetMuted }]}>{strings.cancel}</Text>
@@ -161,20 +168,16 @@ export function NameDialog({
   );
 }
 
-/** Long press on a folder: rename, move, delete. */
-export function FolderSheet({
-  folder,
-  path,
-  onRename,
-  onMove,
-  onDelete,
+/** Long press on a folder or a genre: its actions as rows. */
+export function ActionSheet({
+  title,
+  hint,
+  actions,
   onClose,
 }: {
-  folder: Folder;
-  path: string;
-  onRename: () => void;
-  onMove: () => void;
-  onDelete: () => void;
+  title: string;
+  hint: string | null;
+  actions: { label: string; danger?: boolean; onPress: () => void }[];
   onClose: () => void;
 }) {
   const strings = t().library;
@@ -184,20 +187,18 @@ export function FolderSheet({
       <Pressable style={[styles.scrim, { backgroundColor: c.shade }]} onPress={onClose} accessibilityLabel={strings.cancel}>
         <Pressable style={[styles.sheet, { backgroundColor: c.sheet }]} onPress={() => {}}>
           <Text style={[styles.sheetTitle, { color: c.sheetInk }]} numberOfLines={2}>
-            {folder.name}
+            {title}
           </Text>
-          <Text style={[styles.sheetHint, { color: c.sheetMuted }]} numberOfLines={2}>
-            {strings.inFolder(path)}
-          </Text>
-          <Pressable onPress={onRename} accessibilityRole="button" style={styles.sheetRow}>
-            <Text style={[styles.sheetAction, { color: c.sheetInk }]}>{strings.renameFolder}</Text>
-          </Pressable>
-          <Pressable onPress={onMove} accessibilityRole="button" style={styles.sheetRow}>
-            <Text style={[styles.sheetAction, { color: c.sheetInk }]}>{strings.moveFolder}</Text>
-          </Pressable>
-          <Pressable onPress={onDelete} accessibilityRole="button" style={styles.sheetRow}>
-            <Text style={[styles.sheetAction, { color: c.danger }]}>{strings.deleteFolder}</Text>
-          </Pressable>
+          {hint ? (
+            <Text style={[styles.sheetHint, { color: c.sheetMuted }]} numberOfLines={2}>
+              {hint}
+            </Text>
+          ) : null}
+          {actions.map((action) => (
+            <Pressable key={action.label} onPress={action.onPress} accessibilityRole="button" style={styles.sheetRow}>
+              <Text style={[styles.sheetAction, { color: action.danger ? c.danger : c.sheetInk }]}>{action.label}</Text>
+            </Pressable>
+          ))}
           <Pressable onPress={onClose} accessibilityRole="button" style={styles.sheetRow}>
             <Text style={[styles.sheetAction, { color: c.accent }]}>{strings.done}</Text>
           </Pressable>
@@ -258,7 +259,10 @@ export function FolderPicker({
         title={parent ? strings.newFolderIn(parent.name) : strings.newFolder}
         initial=""
         action={strings.create}
-        onSubmit={(name) => onNew(newParent, name)}
+        onSubmit={async (name) => {
+          const why = await onNew(newParent, name);
+          return why ? strings.refused[why] : null;
+        }}
         onClose={() => setNaming(false)}
       />
     );

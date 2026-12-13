@@ -1,6 +1,6 @@
 # Library folders and genres: plan
 
-Status: **L1 built** (2026-12-13, PR on branch claude/project-thread-u60e8h): folder model in `src/domain/folders.ts`, store actions, shelf with folder rows, breadcrumb, Back up a level, All books toggle, folder sheet, folder picker in the book sheet, import into the open folder. L2 and L3 not started. Spec: EPUB_READER_PROMPT.md section J and Milestone 5. Omer's goals: a library organizable in folders and by genre or theme; the default stays stripped down.
+Status: **L1 built** (2026-12-13, PR on branch claude/project-thread-u60e8h): folder model in `src/domain/folders.ts`, store actions, shelf with folder rows, breadcrumb, Back up a level, All books toggle, folder sheet, folder picker in the book sheet, import into the open folder. L2 built after it (genres: `subjects` from the importer and on open, `src/domain/genres.ts`, shelf view Folders / All books / Genres remembered in `settings.shelfView`, genre chips in the book sheet, rename or remove a genre everywhere). L3 not started. Spec: EPUB_READER_PROMPT.md section J and Milestone 5. Omer's goals: a library organizable in folders and by genre or theme; the default stays stripped down.
 
 ## Principles
 
@@ -33,7 +33,7 @@ Status: **L1 built** (2026-12-13, PR on branch claude/project-thread-u60e8h): fo
 - Subjects are cleaned: split "Fiction / Science Fiction" and "Fiction -- Adventure", trim, drop Library of Congress noise like "PR", case-folded duplicates merged; capped at 8 per book.
 - A "Genres" view in the library header next to Folders: one group per genre with its books; a book shows in each of its genres; books with none go under "No genre".
 - Book sheet: genres as chips, edit (add, remove, rename everywhere).
-- Setting `library.groupBy`: `folders` (default) or `genres`, remembered.
+- Setting `library.groupBy`: `folders` (default) or `genres`, remembered. (As built: `settings.shelfView` = `folders` | `all` | `genres`, with a switch in Settings, Library, and links in the shelf's bar once it shows.)
 
 **L3. Organizing many books.**
 - Multi-select on the shelf (long press a book): Move, Set genre, Delete.

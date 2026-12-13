@@ -36,6 +36,15 @@ export default function SettingsScreen() {
         <Text style={[styles.chevron, muted]}>›</Text>
       </Pressable>
       <Text style={[styles.help, muted]}>{strings.libraryLookHelp}</Text>
+      <View style={styles.row}>
+        <Text style={[styles.label, text]}>{strings.byGenre}</Text>
+        <ThemedSwitch
+          value={library.settings.shelfView === "genres"}
+          onValueChange={(value) => void saveSettings({ shelfView: value ? "genres" : "folders" })}
+          accessibilityLabel={strings.byGenre}
+        />
+      </View>
+      <Text style={[styles.help, muted]}>{strings.byGenreHelp}</Text>
       <Text style={[styles.section, muted]}>{strings.bookmark}</Text>
       <Pressable onPress={() => router.push({ pathname: "/look", params: { tab: "bars" } })} accessibilityRole="button" style={styles.row}>
         <Text style={[styles.label, text]}>{strings.bookmarkOpen}</Text>

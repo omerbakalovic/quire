@@ -15,13 +15,14 @@ const FORM = new Set(["fiction", "juvenile fiction", "juvenile literature", "gen
 /** Library of Congress class codes ("PR", "PS3515", "PZ") and Dewey numbers, as some files list them as subjects. */
 const CODE = /^(?:[A-Z]{1,3}\d*(?:\.\d+)?|\d{3}(?:\.\d+)?)$/;
 
-function tidy(text: string): string | null {
+/** `strict` (for a file's subjects) also drops class codes and form words; a name the reader typed is kept as typed. */
+function tidy(text: string, strict = false): string | null {
   const clean = text
     .replace(/\s*\([^)]*\)\s*/g, " ") // "(Fictitious character)", "(Imaginary place)"
     .replace(/\s+/g, " ")
     .replace(/^[\s.,;:]+|[\s.,;:]+$/g, "")
     .trim();
-  if (!clean || CODE.test(clean) || FORM.has(clean.toLowerCase())) return null;
+  if (!clean || (strict && (CODE.test(clean) || FORM.has(clean.toLowerCase())))) return null;
   const capped = clean.length > MAX_GENRE ? clean.slice(0, MAX_GENRE).trimEnd() : clean;
   return capped.charAt(0).toLocaleUpperCase() + capped.slice(1);
 }
@@ -44,7 +45,7 @@ export function genresFromSubject(subject: string): string[] {
       if (topic === topic.toUpperCase()) topic = topic.toLowerCase();
       else if (/^[A-Z][a-z]+(?: [A-Z][a-z]+)+$/.test(topic)) topic = topic.charAt(0) + topic.slice(1).toLowerCase();
     }
-    const clean = tidy(topic);
+    const clean = tidy(topic, true);
     if (clean) out.push(clean);
   }
   return out;

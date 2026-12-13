@@ -57,6 +57,11 @@ test("case-folded duplicates merge and the list is capped", () => {
   assert.deepEqual(cleanSubjects(["Fiction", "823", "PZ7.1", ""]), []);
 });
 
+test("a genre the reader types is kept even when a file's subject would be dropped", () => {
+  const library = addGenre(sample(), "plain", "fiction");
+  assert.deepEqual(library.books.find((b) => b.id === "plain")!.genres, ["Fiction"]);
+});
+
 function sample(): Library {
   const facts = (id: string, subjects: string[]): ImportFacts => ({
     id,

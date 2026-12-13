@@ -29,7 +29,10 @@ const windows = process.platform === "win32";
 
 function run(command, commandArgs, cwd = root) {
   console.log(`\n> ${command} ${commandArgs.join(" ")}`);
-  const result = spawnSync(command, commandArgs, { cwd, stdio: "inherit", shell: windows });
+  // CMake 4 (used on the Windows PC for long paths, see DECISIONS.md) refuses projects that ask for
+  // CMake < 3.5, as react-native-skia's does; this lets them build under the 3.5 rules.
+  const env = { ...process.env, CMAKE_POLICY_VERSION_MINIMUM: process.env.CMAKE_POLICY_VERSION_MINIMUM ?? "3.5" };
+  const result = spawnSync(command, commandArgs, { cwd, stdio: "inherit", shell: windows, env });
   if (result.status !== 0) {
     console.error(`\n${command} failed (exit ${result.status ?? result.signal}).`);
     process.exit(result.status ?? 1);

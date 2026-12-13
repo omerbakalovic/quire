@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 
+import { createFolder, deleteFolder, moveBooks, moveFolder, renameFolder, type FolderRefusal } from "@/domain/folders";
 import { decideImport, type ImportOutcome } from "@/domain/import-outcome";
 import {
   forgetBook,
@@ -108,7 +109,7 @@ export function useLibrary(): Library {
 export type ImportSummary = { name: string; outcome: ImportOutcome | { kind: "error"; detail: string } };
 
 /** Imports picked files one at a time. One failure does not stop the rest. */
-export async function importFiles(files: { uri: string; name: string | null }[]): Promise<ImportSummary[]> {
+export async function importFiles(files: { uri: string; name: string | null }[], folderId: string | null = null): Promise<ImportSummary[]> {
   await loadLibrary();
   const results: ImportSummary[] = [];
   for (const file of files) {
@@ -116,7 +117,7 @@ export async function importFiles(files: { uri: string; name: string | null }[])
     try {
       const outcome = decideImport(await importBook(file.uri));
       if (outcome.kind === "added" || outcome.kind === "duplicate") {
-        await commit(upsertBook(library, outcome.facts, file.name, Date.now()));
+        await commit(upsertBook(library, outcome.facts, file.name, Date.now(), folderId));
         // A re-import fills in the file name for books added before names were kept.
         if (file.name && (outcome.kind === "added" || !library.look.fileNames[outcome.facts.id])) {
           await changeLook((look) => setFileName(look, outcome.facts.id, file.name));
@@ -277,6 +278,49 @@ async function measureCover(id: string, coverUri: string | null): Promise<void> 
   if (!coverUri || library.look.coverColors[id]) return;
   const color = await averageColor(coverUri).catch(() => null);
   if (color) await changeLook((look) => setCoverColor(look, id, color));
+}
+
+/** Library folders (docs/library-folders.md): the new folder's id, or why it was refused. */
+export async function addFolder(parentId: string | null, name: string): Promise<{ id: string } | { refused: FolderRefusal }> {
+  const result = createFolder(library, parentId, name);
+  if (result.refused || !result.folder) return { refused: result.refused ?? "name" };
+  await commit(result.library);
+  return { id: result.folder.id };
+}
+
+/** The rest return why they were refused, or null when done. */
+export async function renameFolderTo(id: string, name: string): Promise<FolderRefusal | null> {
+  const result = renameFolder(library, id, name);
+  if (result.refused) return result.refused;
+  await commit(result.library);
+  return null;
+}
+
+export async function moveFolderTo(id: string, parentId: string | null): Promise<FolderRefusal | null> {
+  const result = moveFolder(library, id, parentId);
+  if (result.refused) return result.refused;
+  await commit(result.library);
+  return null;
+}
+
+export async function moveBooksTo(bookIds: string[], folderId: string | null): Promise<FolderRefusal | null> {
+  const result = moveBooks(library, bookIds, folderId);
+  if (result.refused) return result.refused;
+  await commit(result.library);
+  return null;
+}
+
+/** Delete a folder; its books move up a level, or are removed with their files when asked. */
+export async function removeFolder(id: string, books: "keep" | "delete"): Promise<void> {
+  const result = deleteFolder(library, id, books);
+  if (result.refused) return;
+  if (books === "keep") {
+    await commit(result.library);
+    return;
+  }
+  // Remove the folders first, then each book the usual way (settings, look and file).
+  await commit({ ...result.library, books: library.books });
+  for (const bookId of result.doomed) await removeFromLibrary(bookId);
 }
 
 /** Books imported before pills existed get their cover colour measured once. */

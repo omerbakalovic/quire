@@ -1,6 +1,6 @@
 # Library folders and genres: plan
 
-Status: **plan, nothing built yet** (2026-12-13). Spec: EPUB_READER_PROMPT.md section J and Milestone 5. Omer's goals: a library organizable in folders and by genre or theme; the default stays stripped down.
+Status: **L1 built** (2026-12-13, PR on branch claude/project-thread-u60e8h): folder model in `src/domain/folders.ts`, store actions, shelf with folder rows, breadcrumb, Back up a level, All books toggle, folder sheet, folder picker in the book sheet, import into the open folder. L2 and L3 not started. Spec: EPUB_READER_PROMPT.md section J and Milestone 5. Omer's goals: a library organizable in folders and by genre or theme; the default stays stripped down.
 
 ## Principles
 
@@ -15,7 +15,7 @@ Status: **plan, nothing built yet** (2026-12-13). Spec: EPUB_READER_PROMPT.md se
 - `LibraryBook.folderId: string | null` (null = Unfiled).
 - `LibraryBook.subjects: string[]` from the EPUB's `dc:subject` (read at import by the native inspector, and filled in for books already in the library the next time each is opened, from foliate's metadata).
 - `LibraryBook.genres: string[] | null`: the reader's own genres; null means "use the subjects". Editing genres copies the subjects first, like built-in themes.
-- Library file version 3; version 2 files parse unchanged (no folders, every book Unfiled); the store keeps a backup of the last version 2 file, as it did for version 1.
+- As built, the library file stays version 2: `folders` and `folderId` are optional fields, so older files parse unchanged and an older app ignores them. (Planned: version 3; no folders, every book Unfiled.) Folders sort by name; no `order` field yet.
 - Pure helpers in `src/domain/folders.ts`, tested: create, rename, move (refusing a folder into itself or its own subfolder), delete (move books out to the parent, or delete them), path for the breadcrumb, books in a folder, counts.
 
 ## Milestones

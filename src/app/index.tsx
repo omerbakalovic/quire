@@ -436,7 +436,8 @@ export default function LibraryScreen() {
                     {[null, ...crumbs].map((folder, index) => {
                       const last = index === crumbs.length;
                       return (
-                        <View key={folder?.id ?? "top"} style={styles.crumb}>
+                        // The key changes with the state, so a crumb that turns into a link redraws with its underline (run 55).
+                        <View key={`${folder?.id ?? "top"}:${last ? "here" : "link"}`} style={styles.crumb}>
                           {index > 0 ? <Text style={[styles.crumbText, { color: screenInk, opacity: 0.5 }]}>›</Text> : null}
                           <Pressable
                             onPress={() => setOpenFolder(folder?.id ?? null)}

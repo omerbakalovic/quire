@@ -61,12 +61,14 @@ export const en = {
     folderCount: (count: number) => (count === 1 ? "1 folder" : `${count} folders`),
     folderLabel: (name: string, detail: string) => `Folder ${name}, ${detail}`,
     folderHint: "Long-press to rename, move or delete",
-    emptyFolder: "This folder is empty. To file a book here, long-press it on another shelf and choose Move to folder.",
+    emptyFolder: "This folder is empty. To file a book here, long-press it where it is now and choose Move to folder.",
     foldersHint: "Long-press a folder to rename, move or delete it.",
     deleteFolderTitle: (name: string) => `Delete “${name}”?`,
     deleteFolderEmpty: "The folder is empty.",
     deleteFolderBody: (count: number) =>
-      `It holds ${count === 1 ? "1 book" : `${count} books`}. Keep them, and they move up a level, or remove them from this phone too.`,
+      count === 1
+        ? "It holds 1 book. Keep it, and it moves up a level, or remove it from this phone too."
+        : `It holds ${count} books. Keep them, and they move up a level, or remove them from this phone too.`,
     deleteKeep: "Delete folder, keep books",
     deleteAll: (count: number) => (count === 1 ? "Remove folder and its book" : `Remove folder and ${count} books`),
     deleteFolderConfirm: "Delete",

@@ -49,7 +49,7 @@ JDK 17, platforms 36 and 37.0, build-tools 37.0.0, CMake 3.30.5, and NDK 27.1.12
 
 ### The M1b build PC
 
-M1b builds and phone runs happen on a Windows PC with the phone on USB. The repository path plus react-native-gesture-handler's generated CMake paths pass Windows' 260-character limit. Three settings fix it together: `LongPathsEnabled` = 1 in the registry, `git config core.longpaths true`, and `cmake.dir` in `android/local.properties` pointing at SDK CMake 4.1.2. The SDK's CMake 3.22.1 and 3.30.5 ship ninja 1.10.2, which ignores the long-path setting and fails on a 316-character path. CMake 4.1.2 ships ninja 1.12.1, which works. Delete `android/app/.cxx` after changing `cmake.dir`. `android/` is gitignored, so this is per machine.
+M1b builds and phone runs happen on a Windows PC with the phone on USB. The repository path plus react-native-gesture-handler's generated CMake paths pass Windows' 260-character limit. Three settings fix it together: `LongPathsEnabled` = 1 in the registry, `git config core.longpaths true`, and `cmake.dir` in `android/local.properties` pointing at SDK CMake 4.1.2. The SDK's CMake 3.22.1 and 3.30.5 ship ninja 1.10.2, which ignores the long-path setting and fails on a 316-character path. CMake 4.1.2 ships ninja 1.12.1, which works. Delete `android/app/.cxx` after changing `cmake.dir`. `android/` is gitignored, so this is per machine. CMake 4 also refuses projects that ask for CMake older than 3.5 (react-native-skia asks for 3.4.1), so a fresh native build needs `CMAKE_POLICY_VERSION_MINIMUM=3.5` in the environment; `npm run apk` sets it, a direct gradle or `expo run:android` build needs it set by hand (emulator run 50, 2026-12-13).
 
 ## Dependencies
 

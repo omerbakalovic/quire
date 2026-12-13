@@ -35,9 +35,11 @@
     "@types/react": "~19.3.0",
     "esbuild": "^0.28.2",
     "jsdom": "^26.1.0",
+    "patch-package": "^8.0.1",
     "typescript": "~6.0.3"
   },
   "scripts": {
+    "postinstall": "patch-package",
     "start": "expo start",
     "reader": "node scripts/bundle-reader.mjs",
     "android": "node scripts/bundle-reader.mjs && expo run:android --app-id app.quire.reader.dev",

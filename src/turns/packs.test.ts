@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
-import { BUILT_IN_PACKS, ease, packFor, shaderSource, uniformsFor } from "./packs.ts";
+import { BUILT_IN_PACKS, ease, packFor, shaderSource, turnMs, uniformsFor } from "./packs.ts";
 import { TURN_STYLES } from "../settings/registry.ts";
 
 // CanvasKit is Skia built for the web, the same SkSL compiler the app uses. It comes with react-native-skia.
@@ -90,4 +90,25 @@ test("slide moves the old page off toward the side it turns from; fade thins it"
   assert.deepEqual(sample("slide", 0.5, -1, [90])[0], [255, 0, 0, 255]);
   const [faded] = sample("fade", 0.75, 1, [10]);
   assert.ok(faded[3] > 50 && faded[3] < 80, `alpha ${faded[3]}`);
+});
+
+test("curl and burn start as the page, take the side turned from first, and leave nothing at the end", { skip: kit ? false : "canvaskit-wasm not available" }, () => {
+  for (const id of ["curl", "burn"]) {
+    assert.deepEqual(sample(id, 0, 1, [10, 90]), [[255, 0, 0, 255], [0, 0, 255, 255]], `${id} at 0`);
+    for (const [r, g, b, a] of sample(id, 1, 1, [10, 50, 90])) assert.ok(a < 8, `${id} at 1: ${[r, g, b, a]}`);
+    // Forward, partway: the right side has gone, the left side is still the old page.
+    const [left, right] = sample(id, 0.4, 1, [5, 97]);
+    assert.deepEqual(left, [255, 0, 0, 255], `${id} keeps the left`);
+    assert.ok(right[3] < 128, `${id} took the right: ${right}`);
+    // Back, partway: the mirror image.
+    const [backLeft, backRight] = sample(id, 0.4, -1, [3, 95]);
+    assert.ok(backLeft[3] < 128, `${id} back took the left: ${backLeft}`);
+    assert.deepEqual(backRight, [0, 0, 255, 255], `${id} back keeps the right`);
+  }
+});
+
+test("a pack's pace stretches the page-turn length", () => {
+  assert.equal(turnMs(packFor("fade")!, 280), 280);
+  assert.equal(turnMs(packFor("curl")!, 280), 420);
+  assert.equal(turnMs(packFor("burn")!, 280), 840);
 });

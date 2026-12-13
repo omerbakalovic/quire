@@ -4,7 +4,7 @@ import { StyleSheet, View } from "react-native";
 import { Easing, useDerivedValue, useFrameCallback, useSharedValue, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
-import { ease, packFor, shaderSource, type TurnPack } from "@/turns/packs";
+import { ease, packFor, shaderSource, turnMs, type TurnPack } from "@/turns/packs";
 
 /**
  * The page-turn overlay (docs/customization.md, 5.3). While the reader is
@@ -138,7 +138,7 @@ export const TurnOverlay = forwardRef<TurnOverlayHandle, Props>(function TurnOve
       if (!animating.current) return;
       started.current = performance.now();
       meter.setActive(true);
-      t.value = withTiming(1, { duration: durationMs, easing: Easing.linear }, (finished) => {
+      t.value = withTiming(1, { duration: pack ? turnMs(pack, durationMs) : durationMs, easing: Easing.linear }, (finished) => {
         if (finished) scheduleOnRN(done);
       });
     },

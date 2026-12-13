@@ -56,7 +56,7 @@ export const APP_THEMES = ["follow", ...THEME_IDS] as const;
  * replace always uses the theme's.
  */
 export const BOOK_COLORS = ["auto", "keep", "replace"] as const;
-export const TURN_STYLES = ["none", "slide", "fade"] as const;
+export const TURN_STYLES = ["none", "slide", "fade", "curl", "burn"] as const;
 /**
  * What the header and footer bands can show while reading (docs/customization.md, 3.3).
  * Time left comes from this session's reading speed until Milestone 7 keeps it across sessions.

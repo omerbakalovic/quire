@@ -150,10 +150,17 @@ export class NotePopup {
     this.#root = root;
     this.#backChip = el("button", { id: "quire-back", type: "button" }, `‹ ${STRINGS.backToText}`);
     this.#backChip.addEventListener("click", () => {
-      this.#backChip.classList.remove("show");
+      this.#showChip(false);
       this.#view.history.back();
     });
     document.body.append(this.#backChip);
+  }
+
+  /** Show or hide the Back to text chip, and tell the app, which keeps its own Back pill out of the chip's way. */
+  #showChip(shown) {
+    const was = this.#backChip.classList.contains("show");
+    this.#backChip.classList.toggle("show", shown);
+    if (was !== shown) this.#reply({ type: "note-chip", id: this.#id, shown });
   }
 
   get isOpen() {
@@ -334,8 +341,20 @@ export class NotePopup {
     const top = this.#stack[this.#stack.length - 1];
     if (!top || top.hidden) return;
     this.close();
-    await this.#view.goTo(top.where.href);
-    this.#backChip.classList.add("show");
+    await this.#jumpFromText(top.where.href);
+  }
+
+  /**
+   * Go somewhere from the text. The page left goes into foliate's history
+   * first: Contents, the slider and other jumps move without that history, so
+   * its entry before the note could be an older place, and Back to text (and
+   * the Android back after it) returned there (emulator run 44).
+   */
+  async #jumpFromText(href) {
+    const from = this.#view.lastLocation?.cfi ?? null;
+    if (from) this.#view.history.pushState(from);
+    await this.#view.goTo(href);
+    this.#showChip(true);
   }
 
   async #copy() {
@@ -371,14 +390,11 @@ export class NotePopup {
       return;
     }
     this.close();
-    if (where) {
-      await this.#view.goTo(where.href);
-      this.#backChip.classList.add("show");
-    }
+    if (where) await this.#jumpFromText(where.href);
   }
 
   /** The reader turned a page: the Back to text control is only for the jump it came from. */
   hideBack() {
-    this.#backChip.classList.remove("show");
+    this.#showChip(false);
   }
 }

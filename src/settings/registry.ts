@@ -61,7 +61,7 @@ export const TURN_STYLES = ["none", "slide", "fade"] as const;
  * What the header and footer bands can show while reading (docs/customization.md, 3.3).
  * Time left comes from this session's reading speed until Milestone 7 keeps it across sessions.
  */
-export const AMBIENT = ["title", "author", "chapter", "page", "pagesLeft", "timeLeftChapter", "timeLeftBook", "percent", "clock", "battery"] as const;
+export const AMBIENT = ["title", "author", "chapter", "page", "pagesLeft", "timeLeftChapter", "timeLeftBook", "percent", "clock", "battery", "bookmarkRibbon"] as const;
 export const AMBIENT_SLOTS = [
   "layout.header.left",
   "layout.header.center",
@@ -78,6 +78,8 @@ const NONE: readonly string[] = [];
 export const CONTROLS = ["back", "title", "contents", "look", "flow", "prevChapter", "slider", "nextChapter", "percent", "bookmarkSet", "bookmarkGo"] as const;
 /** The reading bookmark's controls (C7): drawn only while the bookmark is on. */
 export const BOOKMARK_CONTROLS = ["bookmarkSet", "bookmarkGo"] as const;
+/** Everything the reading bookmark adds to the bars and bands (C7, C7b): offered and drawn only while it is on. */
+export const BOOKMARK_ELEMENTS = [...BOOKMARK_CONTROLS, "bookmarkRibbon"] as const;
 /**
  * The bars on a middle tap (C5): the top bar, and the bottom panel's upper
  * (quick) and lower rows. Each is three zones, start, centre and end, like the
@@ -125,6 +127,10 @@ export const ACTIONS = [
 ] as const;
 /** Where a book opens (C7): where it was last read, or at its reading bookmark when it has one. */
 export const BOOKMARK_OPEN_AT = ["lastRead", "bookmark"] as const;
+/** A strip at the page's edge that only goes to the bookmark (C7b). It is cut out of the page's tap zones. */
+export const BOOKMARK_REGIONS = ["none", "topRight", "topEdge", "rightEdge"] as const;
+/** How Go is started: a tap, or a double tap so a stray touch can't jump away (C7b). */
+export const BOOKMARK_ACTIVATIONS = ["tap", "doubleTap"] as const;
 /**
  * The library shelf (C6). Its look follows the profile like the reading look,
  * but never one book, so profile and Everywhere only. Defaults draw the shelf
@@ -220,6 +226,12 @@ export const SETTINGS = [
   { key: "bookmark.enabled", type: "boolean", default: false, ...BOOKMARK },
   { key: "bookmark.confirmMove", type: "boolean", default: true, ...BOOKMARK },
   { key: "bookmark.openAt", type: "choice", default: "lastRead", choices: BOOKMARK_OPEN_AT, ...BOOKMARK },
+  // C7b: a dedicated Go strip, how Go starts, and what the header/footer ribbon shows.
+  { key: "bookmark.goRegion", type: "choice", default: "none", choices: BOOKMARK_REGIONS, ...BOOKMARK },
+  { key: "bookmark.goRegionSize", type: "number", default: 32, min: 24, max: 48, step: 4, ...BOOKMARK },
+  { key: "bookmark.goActivation.region", type: "choice", default: "tap", choices: BOOKMARK_ACTIVATIONS, ...BOOKMARK },
+  { key: "bookmark.goActivation.control", type: "choice", default: "tap", choices: BOOKMARK_ACTIVATIONS, ...BOOKMARK },
+  { key: "bookmark.ribbonChapter", type: "boolean", default: false, ...BOOKMARK },
   { key: "library.pillPadding", type: "number", default: 14, min: 4, max: 28, step: 2, ...SHELF },
   { key: "library.pillGap", type: "number", default: 10, min: 0, max: 24, step: 2, ...SHELF },
   { key: "library.pillRadius", type: "number", default: 28, min: 0, max: 32, step: 2, ...SHELF },

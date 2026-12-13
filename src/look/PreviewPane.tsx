@@ -298,6 +298,8 @@ export function PreviewPane({ settings, fonts, themes, showBars = false, turns }
                 secondsLeftChapter: 14 * 60,
                 secondsLeftBook: 3 * 3600 + 20 * 60,
               }}
+              // The sample has a bookmark, so the ribbon element shows as it will in a book.
+              mark={{ chapter: strings.sampleChapter }}
             />
           ) : null}
           </View>

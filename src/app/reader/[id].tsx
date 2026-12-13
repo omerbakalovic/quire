@@ -20,6 +20,7 @@ import { parseReaderMessage, type HostAction } from "@/renderer/protocol";
 import { allowReaderNavigation, READER_ORIGIN_WHITELIST } from "@/renderer/webview-allow";
 import { AmbientBands } from "@/reader/AmbientBands";
 import { BackPill } from "@/reader/BackPill";
+import { BookmarkRegion } from "@/reader/BookmarkRegion";
 import { confirmExternalLink } from "@/reader/external-link";
 import { ControlBars } from "@/reader/ControlBars";
 import { LightVeil } from "@/reader/LightVeil";
@@ -108,6 +109,10 @@ export default function BookScreen() {
   const tocOpenRef = useRef(false);
   const backDepth = useRef(0);
   const noteOpen = useRef(false);
+  // The same, for drawing: the bookmark strip steps aside while a note is open, so the note's own buttons work.
+  const [noteShown, setNoteShown] = useState(false);
+  // The note's Back to text chip sits where the Back pill does; the pill waits until the chip is gone (emulator run 47).
+  const [noteChip, setNoteChip] = useState(false);
   const canGoBack = useRef(false);
   const [fixedLayout, setFixedLayout] = useState(false);
   const tapZones = library.settings.tapZones;
@@ -306,8 +311,12 @@ export default function BookScreen() {
         return;
       case "note":
         noteOpen.current = message.open;
+        setNoteShown(message.open);
         note({ phase: "note", id, open: message.open, href: message.href, error: message.error });
         if (message.open) setControls(false);
+        return;
+      case "note-chip":
+        setNoteChip(message.shown);
         return;
       case "refused":
         note({ phase: "refused", id, kind: message.kind });
@@ -705,6 +714,24 @@ export default function BookScreen() {
               fraction,
               ...secondsLeft(timeLeft(speed, { page: pageInChapter.page, pages: pageInChapter.pages, fraction })),
             }}
+            mark={book?.readingMark ? { chapter: book.readingMark.chapter } : null}
+            onMarkGo={() => void goToMark()}
+            onMarkHint={() => showToast(strings.markDoubleTap)}
+          />
+        ) : null}
+        {phase === "reading" && reader.settings["bookmark.enabled"] && !noteShown ? (
+          // The dedicated Go strip (C7b): above the page, so taps in it never turn a page.
+          <BookmarkRegion
+            region={reader.settings["bookmark.goRegion"]}
+            size={reader.settings["bookmark.goRegionSize"]}
+            activation={reader.settings["bookmark.goActivation.region"]}
+            width={pageSize.width}
+            height={pageSize.height}
+            insets={insets}
+            marked={Boolean(book?.readingMark)}
+            ink={reader.theme.inkMuted}
+            onGo={() => void goToMark()}
+            onHint={() => showToast(strings.markDoubleTap)}
           />
         ) : null}
         </View>
@@ -758,9 +785,10 @@ export default function BookScreen() {
             onMarkSet={setMarkHere}
             onMarkGo={() => void goToMark()}
             onMarkMenu={markMenu}
+            onMarkHint={() => showToast(strings.markDoubleTap)}
           />
         ) : null}
-        {phase === "reading" && !tocOpen && !scrubbing ? (
+        {phase === "reading" && !tocOpen && !scrubbing && !noteShown && !noteChip ? (
           <BackPill
             depth={backStack.depth}
             label={backStack.label}

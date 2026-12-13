@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle } from "react-native";
 
 import type { Flow } from "@/domain/library";
 import type { NavEntry } from "@/domain/navigation";
@@ -10,6 +10,7 @@ import type { Resolved } from "@/settings/registry";
 import { Ribbon } from "@/ui/Ribbon";
 
 import { ProgressSlider } from "./ProgressSlider";
+import { useGoTaps } from "./useGoTaps";
 import { useChrome, withAlpha, type Chrome } from "./chrome";
 
 type Props = {
@@ -40,6 +41,8 @@ type Props = {
   /** A long press on Set: the bookmark's menu (Remove). */
   onMarkMenu?: () => void;
   onMarkGo?: () => void;
+  /** A lone tap on Go when it needs a double tap (C7b): say how to use it. */
+  onMarkHint?: () => void;
 };
 
 type RowProps = Props & {
@@ -242,20 +245,7 @@ function Control({ item, ...props }: RowProps & { item: string }): ReactNode {
         </Pressable>
       );
     case "bookmarkGo":
-      return (
-        <Pressable
-          onPress={props.onMarkGo}
-          accessibilityRole="button"
-          accessibilityLabel={strings.markGo}
-          accessibilityState={{ disabled: !props.marked }}
-          hitSlop={6}
-          // Dimmed without a bookmark, but still pressable: it says how to set one.
-          style={[styles.control, styles.markControl, icons && styles.icon, !props.marked && styles.dim]}
-        >
-          <Ribbon color={c.ink} size={size.label} />
-          <Text style={label}>{icons ? "›" : strings.markGoShort}</Text>
-        </Pressable>
-      );
+      return <GoControl {...props} c={c} size={size} icons={icons} label={label} />;
     case "percent":
       return (
         <Text style={[styles.percent, { color: c.muted, fontSize: size.small }, halo]}>{props.fraction === null ? "" : `${Math.round(props.fraction * 100)}%`}</Text>
@@ -263,6 +253,29 @@ function Control({ item, ...props }: RowProps & { item: string }): ReactNode {
     default:
       return null;
   }
+}
+
+type GoProps = Props & { c: Chrome; size: { label: number }; icons: boolean; label: StyleProp<TextStyle> };
+
+/** Go to bookmark (C7, C7b): a tap or, if the reader chose it, a double tap. Dimmed without a bookmark, but still pressable: it says how to set one. */
+function GoControl(props: GoProps) {
+  const strings = t().book;
+  const activation = props.settings["bookmark.goActivation.control"];
+  const press = useGoTaps(activation, props.onMarkGo, props.onMarkHint);
+  return (
+    <Pressable
+      onPress={press}
+      accessibilityRole="button"
+      accessibilityLabel={strings.markGo}
+      accessibilityHint={activation === "doubleTap" ? strings.markDoubleTapHint : undefined}
+      accessibilityState={{ disabled: !props.marked }}
+      hitSlop={6}
+      style={[styles.control, styles.markControl, props.icons && styles.icon, !props.marked && styles.dim]}
+    >
+      <Ribbon color={props.c.ink} size={props.size.label} />
+      <Text style={props.label}>{props.icons ? "›" : strings.markGoShort}</Text>
+    </Pressable>
+  );
 }
 
 const styles = StyleSheet.create({

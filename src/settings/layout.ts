@@ -50,11 +50,28 @@ export function presetOf(settings: Resolved): LayoutPreset | null {
 
 /** Which bands hold anything. The page grows its margin only for a band in use. */
 export function bandsOf(settings: Resolved): { top: boolean; bottom: boolean } {
-  const any = (slots: AmbientSlot[]) => slots.some((slot) => settings[slot].length > 0);
+  const any = (slots: AmbientSlot[]) => slots.some((slot) => slotElements(settings, slot).length > 0);
   return {
     top: any(["layout.header.left", "layout.header.center", "layout.header.right"]),
     bottom: any(["layout.footer.left", "layout.footer.center", "layout.footer.right"]),
   };
+}
+
+/** A slot's elements as drawn: the bookmark ribbon only while the reading bookmark is on (C7b). */
+export function slotElements(settings: Resolved, slot: AmbientSlot): readonly string[] {
+  const items = settings[slot] as readonly string[];
+  return settings["bookmark.enabled"] ? items : items.filter((item) => item !== "bookmarkRibbon");
+}
+
+/**
+ * A slot split around the bookmark ribbon (C7b), so the band can draw the
+ * ribbon where it sits in the slot's order: the elements before it, whether it
+ * is there, and the elements after it.
+ */
+export function splitAtRibbon(elements: readonly string[]): { before: string[]; ribbon: boolean; after: string[] } {
+  const at = elements.indexOf("bookmarkRibbon");
+  if (at < 0) return { before: [...elements], ribbon: false, after: [] };
+  return { before: elements.slice(0, at), ribbon: true, after: elements.slice(at + 1).filter((item) => item !== "bookmarkRibbon") };
 }
 
 /** Extra margin, in CSS px, a band in use needs for one line of small text. */

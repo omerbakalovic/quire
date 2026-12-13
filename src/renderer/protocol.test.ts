@@ -144,3 +144,8 @@ test("accepts the reading messages and cleans their fields", () => {
     error: "unknown error",
   });
 });
+
+test("the note chip message says whether the chip shows", () => {
+  assert.deepEqual(parseReaderMessage(JSON.stringify({ type: "note-chip", id: "b", shown: true })), { type: "note-chip", id: "b", shown: true });
+  assert.deepEqual(parseReaderMessage(JSON.stringify({ type: "note-chip", id: "b", shown: "yes" })), { type: "note-chip", id: "b", shown: false });
+});

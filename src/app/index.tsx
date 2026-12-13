@@ -1,5 +1,5 @@
 import { getDocumentAsync } from "expo-document-picker";
-import { Redirect, Stack, useRouter } from "expo-router";
+import { Redirect, Stack, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, BackHandler, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -301,14 +301,17 @@ export default function LibraryScreen() {
   const here = useFolders && folderOf(folders, openFolder) ? openFolder : null;
 
   // Back inside a folder goes up a level; at the top level it leaves as before.
-  useEffect(() => {
-    if (here === null) return;
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      setOpenFolder(folderOf(folders, here)?.parentId ?? null);
-      return true;
-    });
-    return () => subscription.remove();
-  }, [here, folders]);
+  // Only while the shelf is in front: a book or Settings pushed over it keeps its own Back (Codex review of PR #28).
+  useFocusEffect(
+    useCallback(() => {
+      if (here === null) return;
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        setOpenFolder(folderOf(folders, here)?.parentId ?? null);
+        return true;
+      });
+      return () => subscription.remove();
+    }, [here, folders]),
+  );
 
   // A launch that names a device check goes to the harness, as M1a did.
   if (check) return <Redirect href="/checks" />;

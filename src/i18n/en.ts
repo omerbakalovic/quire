@@ -216,7 +216,7 @@ export const en = {
       "turn.duration": "Page-turn length",
       "turn.followReduceMotion": "Follow the phone's reduce motion setting",
     } as Record<string, string>,
-    turns: { none: "None", slide: "Slide", fade: "Fade" } as Record<string, string>,
+    turns: { none: "None", slide: "Slide", fade: "Fade", curl: "Curl", burn: "Burn" } as Record<string, string>,
     actions: {
       none: "Nothing",
       prevPage: "Previous page",

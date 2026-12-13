@@ -1,11 +1,14 @@
 import { getDocumentAsync } from "expo-document-picker";
-import { Redirect, Stack, useRouter } from "expo-router";
+import { Redirect, Stack, useFocusEffect, useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, BackHandler, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { bookCount, booksIn, childFolders, folderOf, pathTo, subtree, type Folder } from "@/domain/folders";
 import { sortedBooks, type LibraryBook } from "@/domain/library";
 import { editionLabels, PALETTE, textOn, type LibraryLook } from "@/domain/library-look";
 import { BookRow } from "@/library/BookRow";
+import { FolderPicker, FolderRow, FolderSheet, mosaicCovers, NameDialog, pathLabel } from "@/library/Folders";
 import { ColorPicker } from "@/look/ColorPicker";
 import { resolvedFor } from "@/settings/customization";
 import { shelfOf } from "@/settings/shelf";
@@ -13,9 +16,14 @@ import { t } from "@/i18n";
 import { useChrome } from "@/reader/chrome";
 import { confirm } from "@/ui/confirm";
 import {
+  addFolder,
   importFiles,
   loadLibrary,
   measureMissingCovers,
+  moveBooksTo,
+  moveFolderTo,
+  removeFolder,
+  renameFolderTo,
   rememberColour,
   removeFromLibrary,
   saveBookColor,
@@ -57,9 +65,11 @@ function BookSheet({
   pills,
   recent,
   openAt,
+  folderPath,
   onClose,
   onRemove,
   onOpen,
+  onMove,
 }: {
   book: LibraryBook | null;
   look: LibraryLook;
@@ -70,6 +80,9 @@ function BookSheet({
   onClose: () => void;
   onRemove: (book: LibraryBook) => void;
   onOpen: (book: LibraryBook, at: "bookmark" | "last") => void;
+  /** The book's folder as a path, or null when it is in none. */
+  folderPath: string | null;
+  onMove: (book: LibraryBook) => void;
 }) {
   const strings = t().library;
   const c = useChrome();
@@ -173,6 +186,12 @@ function BookSheet({
               </Pressable>
             </>
           ) : null}
+          <Pressable onPress={() => onMove(book)} accessibilityRole="button" style={styles.sheetRow}>
+            <Text style={[styles.sheetDone, { color: c.sheetInk }]}>{strings.moveToFolder}</Text>
+            <Text style={[styles.sheetHint, { color: c.sheetMuted }]} numberOfLines={2}>
+              {folderPath ? strings.inFolder(folderPath) : strings.notInFolder}
+            </Text>
+          </Pressable>
           <Pressable onPress={() => onRemove(book)} accessibilityRole="button" style={styles.sheetRow}>
             <Text style={[styles.removeText, { color: c.danger }]}>{strings.removeBook}</Text>
           </Pressable>
@@ -195,15 +214,22 @@ export default function LibraryScreen() {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sheetFor, setSheetFor] = useState<string | null>(null);
+  // Folders (L1): the folder on screen (null = top level), the flat "All books" view, and the open dialogs.
+  const [openFolder, setOpenFolder] = useState<string | null>(null);
+  const [flat, setFlat] = useState(false);
+  const [folderSheetFor, setFolderSheetFor] = useState<string | null>(null);
+  const [naming, setNaming] = useState<{ kind: "new"; parentId: string | null } | { kind: "rename"; folder: Folder } | null>(null);
+  const insets = useSafeAreaInsets();
+  const [moving, setMoving] = useState<{ kind: "book"; book: LibraryBook } | { kind: "folder"; folder: Folder } | null>(null);
   // Imports run one batch at a time, whether picked, shared in, or queued over adb.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   const runImport = useCallback(
-    (files: IncomingBook[], source: ImportSource): Promise<ImportSummary[]> => {
+    (files: IncomingBook[], source: ImportSource, folderId: string | null = null): Promise<ImportSummary[]> => {
       const run = queue.current.then(async () => {
         setBusy(true);
         try {
-          const results = await importFiles(files);
+          const results = await importFiles(files, folderId);
           for (const result of results) {
             appendNote(JSON.stringify({ source: "library", phase: source, name: result.name, outcome: result.outcome }));
           }
@@ -271,6 +297,24 @@ export default function LibraryScreen() {
     return () => subscription.remove();
   }, [check, runImport]);
 
+  // Folders (L1): a folder that was deleted or never existed shows the top level.
+  const folders = library.folders;
+  const useFolders = folders.length > 0 && !flat;
+  const here = useFolders && folderOf(folders, openFolder) ? openFolder : null;
+
+  // Back inside a folder goes up a level; at the top level it leaves as before.
+  // Only while the shelf is in front: a book or Settings pushed over it keeps its own Back (Codex review of PR #28).
+  useFocusEffect(
+    useCallback(() => {
+      if (here === null) return;
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        setOpenFolder(folderOf(folders, here)?.parentId ?? null);
+        return true;
+      });
+      return () => subscription.remove();
+    }, [here, folders]),
+  );
+
   // A launch that names a device check goes to the harness, as M1a did.
   if (check) return <Redirect href="/checks" />;
 
@@ -285,6 +329,8 @@ export default function LibraryScreen() {
     const results = await runImport(
       picked.assets.map((asset) => ({ uri: asset.uri, name: asset.name ?? null })),
       "pick",
+      // Books picked inside a folder go into it.
+      here,
     );
     const onlyAdded = results.every((result) => result.outcome.kind === "added");
     if (!onlyAdded || results.length > 1) confirm({ title: strings.summaryTitle, body: summarize(results), buttons: [{ text: strings.ok }] });
@@ -308,8 +354,39 @@ export default function LibraryScreen() {
   const shelf = shelfOf(settings);
   // Text straight on the library's own background takes black or white by contrast with it (C6b): the welcome, loading and footer lines alike.
   const screenInk = shelf.background ? textOn(shelf.background) : c.appInk;
+  // Folder links on a library background of its own take its ink, not the theme's accent (run 54: 1.97:1 on cream).
+  const linkInk = shelf.background ? screenInk : c.accent;
   const editions = editionLabels(books, look);
   const sheetBook = sheetFor ? (books.find((book) => book.id === sheetFor) ?? null) : null;
+  const sheetFolder = folderOf(folders, folderSheetFor);
+  type Item = { kind: "folder"; folder: Folder } | { kind: "book"; book: LibraryBook };
+  const items: Item[] = useFolders
+    ? [
+        ...childFolders(folders, here).map((folder): Item => ({ kind: "folder", folder })),
+        ...booksIn(books, here).map((book): Item => ({ kind: "book", book })),
+      ]
+    : books.map((book): Item => ({ kind: "book", book }));
+  const crumbs = pathTo(folders, here);
+
+  function confirmDeleteFolder(folder: Folder) {
+    setFolderSheetFor(null);
+    const count = bookCount(library, folder.id);
+    confirm({
+      title: strings.deleteFolderTitle(folder.name),
+      body: count === 0 ? strings.deleteFolderEmpty : strings.deleteFolderBody(count),
+      buttons:
+        count === 0
+          ? [
+              { text: strings.cancel, style: "cancel" },
+              { text: strings.deleteFolderConfirm, style: "destructive", onPress: () => void removeFolder(folder.id, "keep") },
+            ]
+          : [
+              { text: strings.cancel, style: "cancel" },
+              { text: strings.deleteKeep, onPress: () => void removeFolder(folder.id, "keep") },
+              { text: strings.deleteAll(count), style: "destructive", onPress: () => void removeFolder(folder.id, "delete") },
+            ],
+    });
+  }
   return (
     <View style={[styles.screen, { backgroundColor: shelf.background ?? c.background }]}>
       <Stack.Screen
@@ -332,7 +409,7 @@ export default function LibraryScreen() {
           <ActivityIndicator color={screenInk} />
           <Text style={[styles.hint, { color: screenInk }]}>{strings.loading}</Text>
         </View>
-      ) : books.length === 0 ? (
+      ) : books.length === 0 && folders.length === 0 ? (
         <View style={styles.center}>
           <Text style={[styles.welcome, { color: screenInk }]}>{strings.welcomeTitle}</Text>
           <Text style={[styles.hint, { color: screenInk }]}>{strings.empty}</Text>
@@ -348,20 +425,79 @@ export default function LibraryScreen() {
         </View>
       ) : (
         <FlatList
-          data={books}
-          keyExtractor={(book) => book.id}
+          data={items}
+          keyExtractor={(item) => (item.kind === "folder" ? `folder:${item.folder.id}` : item.book.id)}
           contentContainerStyle={shelf.pills ? [styles.pillList, { gap: shelf.gap }] : null}
-          renderItem={({ item }) => (
-            <BookRow
-              book={item}
-              look={look}
-              shelf={shelf}
-              edition={editions.get(item.id) ?? null}
-              onOpen={() => router.push({ pathname: "/reader/[id]", params: { id: item.id } })}
-              onLongPress={() => setSheetFor(item.id)}
-            />
-          )}
-          ListFooterComponent={<Text style={[styles.footer, { color: screenInk }]}>{strings.removeHint}</Text>}
+          ListHeaderComponent={
+            folders.length > 0 ? (
+              <View style={[styles.folderBar, shelf.pills ? null : styles.folderBarLines]}>
+                {useFolders ? (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.crumbs} contentContainerStyle={styles.crumbsContent}>
+                    {[null, ...crumbs].map((folder, index) => {
+                      const last = index === crumbs.length;
+                      return (
+                        // The key changes with the state, so a crumb that turns into a link redraws with its underline (run 55).
+                        <View key={`${folder?.id ?? "top"}:${last ? "here" : "link"}`} style={styles.crumb}>
+                          {index > 0 ? <Text style={[styles.crumbText, { color: screenInk, opacity: 0.5 }]}>›</Text> : null}
+                          <Pressable
+                            onPress={() => setOpenFolder(folder?.id ?? null)}
+                            disabled={last}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: last }}
+                            hitSlop={8}
+                          >
+                            <Text style={[styles.crumbText, { color: last ? screenInk : linkInk }, !last && shelf.background ? styles.linkLine : null, last && styles.crumbHere]} numberOfLines={1}>
+                              {folder ? folder.name : strings.topLevel}
+                            </Text>
+                          </Pressable>
+                        </View>
+                      );
+                    })}
+                  </ScrollView>
+                ) : (
+                  <Text style={[styles.crumbText, styles.crumbs, { color: screenInk }, styles.crumbHere]}>{strings.allBooks}</Text>
+                )}
+                <Pressable onPress={() => setFlat(!flat)} accessibilityRole="button" hitSlop={8}>
+                  <Text style={[styles.crumbText, { color: linkInk }, shelf.background ? styles.linkLine : null]}>{flat ? strings.folders : strings.allBooks}</Text>
+                </Pressable>
+              </View>
+            ) : undefined
+          }
+          ListEmptyComponent={<Text style={[styles.hint, styles.emptyFolder, { color: screenInk }]}>{strings.emptyFolder}</Text>}
+          renderItem={({ item }) =>
+            item.kind === "folder" ? (
+              <FolderRow
+                folder={item.folder}
+                books={bookCount(library, item.folder.id)}
+                folders={childFolders(folders, item.folder.id).length}
+                covers={shelf.showCovers ? mosaicCovers(books, subtree(folders, item.folder.id)) : []}
+                shelf={shelf}
+                onOpen={() => setOpenFolder(item.folder.id)}
+                onLongPress={() => setFolderSheetFor(item.folder.id)}
+              />
+            ) : (
+              <BookRow
+                book={item.book}
+                look={look}
+                shelf={shelf}
+                edition={editions.get(item.book.id) ?? null}
+                onOpen={() => router.push({ pathname: "/reader/[id]", params: { id: item.book.id } })}
+                onLongPress={() => setSheetFor(item.book.id)}
+              />
+            )
+          }
+          ListFooterComponent={
+            <View style={[styles.footerBox, { paddingBottom: insets.bottom }]}>
+              {/* With no folders yet the shelf stays as it was: the first folder is made from a book's sheet. */}
+              {useFolders ? (
+                <Pressable onPress={() => setNaming({ kind: "new", parentId: here })} accessibilityRole="button" hitSlop={8}>
+                  <Text style={[styles.newFolder, { color: linkInk }, shelf.background ? styles.linkLine : null]}>{`+ ${strings.newFolder}`}</Text>
+                </Pressable>
+              ) : null}
+              <Text style={[styles.footer, { color: screenInk }]}>{strings.removeHint}</Text>
+              {useFolders ? <Text style={[styles.footer, styles.footerTight, { color: screenInk }]}>{strings.foldersHint}</Text> : null}
+            </View>
+          }
         />
       )}
       <BookSheet
@@ -370,6 +506,11 @@ export default function LibraryScreen() {
         pills={shelf.pills}
         recent={library.custom.recentColours}
         openAt={settings["bookmark.openAt"]}
+        folderPath={sheetBook?.folderId ? pathLabel(pathTo(folders, sheetBook.folderId)) : null}
+        onMove={(book) => {
+          setSheetFor(null);
+          setMoving({ kind: "book", book });
+        }}
         onClose={() => setSheetFor(null)}
         onRemove={confirmRemove}
         onOpen={(book, at) => {
@@ -377,6 +518,61 @@ export default function LibraryScreen() {
           router.push({ pathname: "/reader/[id]", params: { id: book.id, at } });
         }}
       />
+      {sheetFolder ? (
+        <FolderSheet
+          folder={sheetFolder}
+          path={pathLabel(pathTo(folders, sheetFolder.parentId))}
+          onRename={() => {
+            setFolderSheetFor(null);
+            setNaming({ kind: "rename", folder: sheetFolder });
+          }}
+          onMove={() => {
+            setFolderSheetFor(null);
+            setMoving({ kind: "folder", folder: sheetFolder });
+          }}
+          onDelete={() => confirmDeleteFolder(sheetFolder)}
+          onClose={() => setFolderSheetFor(null)}
+        />
+      ) : null}
+      {naming ? (
+        <NameDialog
+          title={
+            naming.kind === "rename"
+              ? strings.renameFolder
+              : naming.parentId
+                ? strings.newFolderIn(folderOf(folders, naming.parentId)?.name ?? "")
+                : strings.newFolder
+          }
+          initial={naming.kind === "rename" ? naming.folder.name : ""}
+          action={naming.kind === "rename" ? strings.rename : strings.create}
+          onSubmit={async (name) => {
+            if (naming.kind === "rename") return renameFolderTo(naming.folder.id, name);
+            const made = await addFolder(naming.parentId, name);
+            // Leaving "All books" shows the new folder where it was made.
+            if (!("refused" in made)) setFlat(false);
+            return "refused" in made ? made.refused : null;
+          }}
+          onClose={() => setNaming(null)}
+        />
+      ) : null}
+      {moving ? (
+        <FolderPicker
+          title={strings.moveTitle(moving.kind === "book" ? moving.book.title : moving.folder.name)}
+          folders={folders}
+          current={moving.kind === "book" ? moving.book.folderId : moving.folder.parentId}
+          excluded={moving.kind === "folder" ? subtree(folders, moving.folder.id) : new Set()}
+          newParent={moving.kind === "folder" ? moving.folder.parentId : here}
+          onPick={(id) => (moving.kind === "book" ? moveBooksTo([moving.book.id], id) : moveFolderTo(moving.folder.id, id))}
+          onNew={async (parentId, name) => {
+            const made = await addFolder(parentId, name);
+            if ("refused" in made) return made.refused;
+            const why = moving.kind === "book" ? await moveBooksTo([moving.book.id], made.id) : await moveFolderTo(moving.folder.id, made.id);
+            if (!why) setMoving(null);
+            return why;
+          }}
+          onClose={() => setMoving(null)}
+        />
+      ) : null}
       {busy ? (
         <View style={[styles.busy, { backgroundColor: c.shade }]} pointerEvents="none">
           <ActivityIndicator size="large" color={c.ink} />
@@ -395,6 +591,18 @@ const styles = StyleSheet.create({
   addButton: { paddingHorizontal: 28, paddingVertical: 14, borderRadius: 24, marginVertical: 8 },
   addButtonText: { fontSize: 17, fontWeight: "600" },
   footer: { fontSize: 13, textAlign: "center", opacity: 0.5, padding: 20 },
+  footerBox: { alignItems: "center" },
+  footerTight: { paddingTop: 0 },
+  newFolder: { fontSize: 15, fontWeight: "600", paddingTop: 16 },
+  emptyFolder: { padding: 32 },
+  folderBar: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 36 },
+  folderBarLines: { paddingHorizontal: 20, paddingTop: 8 },
+  crumbs: { flex: 1 },
+  crumbsContent: { alignItems: "center" },
+  crumb: { flexDirection: "row", alignItems: "center", gap: 6, marginRight: 6 },
+  crumbText: { fontSize: 15, fontWeight: "500" },
+  crumbHere: { fontWeight: "700" },
+  linkLine: { textDecorationLine: "underline" },
   line: {
     paddingHorizontal: 20,
     paddingVertical: 14,

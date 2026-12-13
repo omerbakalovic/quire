@@ -7,6 +7,7 @@ import { emptyCustomization, parseCustomization, type Customization } from "../s
 import { DEFAULT_LOOK, legacyShelfValues, parseLook, type LibraryLook } from "./library-look.ts";
 import { cleanPosition } from "./position.ts";
 import { cleanMark, type ReadingMark } from "./reading-mark.ts";
+import { cleanFolderId, parseFolders, type Folder } from "./folders.ts";
 
 export type Flow = "paginated" | "scrolled";
 
@@ -30,6 +31,8 @@ export type LibraryBook = {
   sectionFraction: number | null;
   /** The reading bookmark (C7): set and removed only by the reader, never by reading. */
   readingMark: ReadingMark | null;
+  /** The folder the book is in, or null when unfiled (docs/library-folders.md). */
+  folderId: string | null;
 };
 
 /** "reading": tap zones follow the book's page direction. "screen": right is always forward. */
@@ -48,6 +51,8 @@ export type Library = {
   look: LibraryLook;
   /** Reading look: global values, profiles, per-book overrides (src/settings). */
   custom: Customization;
+  /** Folders, nested by parentId. Added without a version change: older files have none, so every book is unfiled. */
+  folders: Folder[];
   books: LibraryBook[];
 };
 
@@ -56,7 +61,7 @@ export const DEFAULT_SETTINGS: Settings = { tapZones: "reading" };
 const BOOK_ID = /^[A-Za-z0-9_-]{1,80}$/;
 
 export function emptyLibrary(): Library {
-  return { version: 2, flow: "paginated", settings: { ...DEFAULT_SETTINGS }, look: DEFAULT_LOOK, custom: emptyCustomization(), books: [] };
+  return { version: 2, flow: "paginated", settings: { ...DEFAULT_SETTINGS }, look: DEFAULT_LOOK, custom: emptyCustomization(), folders: [], books: [] };
 }
 
 function str(value: unknown): string | null {
@@ -96,6 +101,7 @@ function parseBook(value: unknown): LibraryBook | null {
     sectionIndex: position.sectionIndex,
     sectionFraction: position.sectionFraction,
     readingMark: cleanMark(raw.readingMark),
+    folderId: typeof raw.folderId === "string" ? raw.folderId : null,
   };
 }
 
@@ -108,14 +114,15 @@ export function parseLibrary(json: string | null | undefined): Library {
     return emptyLibrary();
   }
   if (!value || typeof value !== "object") return emptyLibrary();
-  const raw = value as { flow?: unknown; books?: unknown; settings?: unknown; look?: unknown; custom?: unknown };
+  const raw = value as { flow?: unknown; books?: unknown; settings?: unknown; look?: unknown; custom?: unknown; folders?: unknown };
+  const folders = parseFolders(raw.folders);
   const books: LibraryBook[] = [];
   const seen = new Set<string>();
   for (const item of Array.isArray(raw.books) ? raw.books : []) {
     const book = parseBook(item);
     if (!book || seen.has(book.id)) continue;
     seen.add(book.id);
-    books.push(book);
+    books.push({ ...book, folderId: cleanFolderId(book.folderId, folders) });
   }
   return {
     version: 2,
@@ -123,6 +130,7 @@ export function parseLibrary(json: string | null | undefined): Library {
     settings: parseSettings(raw.settings),
     look: parseLook(raw.look),
     custom: withLegacyShelf(parseCustomization(raw.custom), raw.look),
+    folders,
     books,
   };
 }
@@ -177,9 +185,9 @@ export type ImportFacts = {
 
 /**
  * Adds a book, or refreshes the metadata of one already there.
- * A re-import keeps the reading position and the date it was added.
+ * A re-import keeps the reading position, the date it was added and its folder.
  */
-export function upsertBook(library: Library, facts: ImportFacts, fileName: string | null, now: number): Library {
+export function upsertBook(library: Library, facts: ImportFacts, fileName: string | null, now: number, folderId: string | null = null): Library {
   const existing = library.books.find((book) => book.id === facts.id);
   const title = facts.title ?? titleFromFileName(fileName) ?? facts.id;
   const next: LibraryBook = {
@@ -200,6 +208,8 @@ export function upsertBook(library: Library, facts: ImportFacts, fileName: strin
     sectionIndex: existing?.sectionIndex ?? null,
     sectionFraction: existing?.sectionFraction ?? null,
     readingMark: existing?.readingMark ?? null,
+    // A new book goes into the folder it was imported from; a re-import stays where it is.
+    folderId: existing ? existing.folderId : library.folders.some((f) => f.id === folderId) ? folderId : null,
   };
   const books = existing
     ? library.books.map((book) => (book.id === facts.id ? next : book))

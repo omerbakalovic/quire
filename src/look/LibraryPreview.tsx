@@ -39,6 +39,7 @@ function sample(id: string, title: string, author: string, fraction: number | nu
     sectionIndex: null,
     sectionFraction: null,
     readingMark: null,
+    folderId: null,
   };
 }
 

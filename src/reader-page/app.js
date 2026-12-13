@@ -490,7 +490,12 @@ function paintPage(look) {
   if (!page) return;
   const root = document.documentElement.style;
   root.setProperty("--quire-page", page);
+  // The whole outer page, not only its body: index.html paints html and #stage light, and that showed
+  // as a white flash over a dark book whenever the book's frame was briefly not drawn (run 52).
+  document.documentElement.style.background = page;
   document.body.style.background = page;
+  const stage = document.getElementById("stage");
+  if (stage) stage.style.background = page;
   const vars = { "--quire-ink": look.ink, "--quire-ink-muted": look.muted, "--quire-link": look.link, "--quire-chrome": look.chrome, "--quire-chrome-ink": look.chromeInk };
   for (const [name, value] of Object.entries(vars)) {
     if (hex(value)) root.setProperty(name, value);

@@ -35,7 +35,9 @@ export default function RootLayout() {
         <Stack.Screen name="checks" options={{ title: t().reader.title }} />
         <Stack.Screen name="settings" options={{ title: t().settings.title }} />
         <Stack.Screen name="customize" options={{ title: t().customize.title }} />
-        <Stack.Screen name="look" options={{ title: t().look.title }} />
+        {/* No animation: while a slide carried Reading look away it still took the first tap meant for the page (runs 44, 46),
+            and a fade flashed grey over a dark book (run 51). */}
+        <Stack.Screen name="look" options={{ title: t().look.title, animation: "none" }} />
       </Stack>
       <ConfirmHost />
     </ChromeProvider>

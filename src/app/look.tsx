@@ -232,6 +232,9 @@ export default function LookScreen() {
     if (closing) router.back();
   }, [closing, router]);
   const leavingSection = section !== null && !direct && !closing;
+  // From the main page ✕ leaves at once; from a section it waits one render so leaving the section isn't asked first.
+  // Run 51: going through the effect every time cost a frame, and a quick tap after it missed the page.
+  const close = () => (leavingSection ? setClosing(true) : router.back());
   usePreventRemove(themeUnsaved || barsUnsaved || leavingSection, ({ repeat }) => {
     const go = () => (leavingSection ? toMain() : repeat());
     if (!themeUnsaved && !barsUnsaved) {
@@ -523,7 +526,7 @@ export default function LookScreen() {
                   </Pressable>
                 ) : null}
                 {bookId && !editing ? (
-                  <Pressable onPress={() => setClosing(true)} accessibilityRole="button" accessibilityLabel={strings.close} hitSlop={8}>
+                  <Pressable onPress={close} accessibilityRole="button" accessibilityLabel={strings.close} hitSlop={8}>
                     <Text style={[styles.headerLink, { color: chrome.ink }]}>✕</Text>
                   </Pressable>
                 ) : null}

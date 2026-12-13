@@ -699,7 +699,8 @@ export default function BookScreen() {
             javaScriptEnabled
           />
         ) : null}
-        {phase === "reading" && !fixedLayout ? (
+        {/* The bands sit above the page, so they would show through the note sheet ("1 of 2" over Go to note): they step aside while a note is open. */}
+        {phase === "reading" && !fixedLayout && !noteShown ? (
           <AmbientBands
             settings={reader.settings}
             theme={reader.theme}
